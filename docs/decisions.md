@@ -381,3 +381,84 @@ and be safe to run twice.
 - No way to remove seed data other than SQL, using the `POL-SEED-` and `CLM-SEED-` keys and the
   email pattern.
 - Policy and claim `type` and policy `status` are still free text; the seed uses the values above.
+
+## 2026-12-12: Analytics endpoints
+
+Six read-only `GET` endpoints under `/api/v1/analytics/`: claim breakdowns by region, age band,
+BMI category and smoker status, monthly trends, and a regression insight. Code is in
+`app/analytics/` (queries and model) and `app/api/v1/analytics.py` (routes).
+
+- **Analysts and admins only; customers get 403, anonymous calls 401.**
+  - These endpoints aggregate claims and charges across every customer. A customer may see only
+    their own rows, and aggregates over few people can expose one person's figures. The
+    customer 404 rule for other people's rows doesn't fit here, because there is no single row
+    to hide, so the role check returns 403.
+  - The check is a dependency on the whole router, `require_role(ANALYST, ADMIN)`, so a route
+    added later cannot forget it. Responses use the usual error envelope.
+- **What "claim amount" means:** `claims.amount_claimed`, for claims of every status. Approved
+  amounts would leave out pending and rejected claims, which are still cost requested.
+- **SQL does the aggregation.**
+  - Each breakdown is a CTE over claims → policies → insured_persons, then grouped.
+  - Each category's share of the total is `100 * total / SUM(total) OVER ()`, rounded to two
+    decimals in SQL. Shares can add up to 99.99 or 100.01 because of that rounding.
+  - The averages are rounded in SQL too, and money is returned as decimal strings like every
+    other amount in the API.
+- **Fixed categories always appear, in order, with zeros when empty.** The age, BMI and smoker
+  breakdowns join to a `VALUES` list of every category. Region has no fixed list, so it shows
+  the regions that have claims, sorted by name.
+- **Age bands** (whole years; each band includes its lower edge, excludes its upper):
+  under 18 · 18-25 · 26-35 · 36-45 · 46-55 · 56-64 · 65+.
+  - The dataset covers ages 18-64. "56-64" is named for that; "under 18" and "65+" exist so any
+    future age falls somewhere and totals still reconcile. They show zeros today.
+  - The suggested "56-65" band would overlap "65+", so it became "56-64".
+- **BMI categories** (WHO adult categories; lower edge included, upper excluded):
+  underweight < 18.5 · normal 18.5 to < 25 · overweight 25 to < 30 · obese 30+.
+  BMI is stored to two decimals, so 24.99 is normal and 25.00 is overweight.
+- **Monthly trends** use the calendar month of `incident_date`.
+  - The months run from the earliest to the latest incident. A `generate_series` CTE fills
+    months without claims with zeros, so `LAG()` always compares adjacent calendar months.
+  - Month-over-month change is `100 * (this - previous) / previous`. It's null for the first
+    month and when the previous month's total was 0.
+  - The rolling average is the mean of this and the two previous months
+    (`ROWS BETWEEN 2 PRECEDING AND CURRENT ROW`). It's null until three months exist, rather
+    than averaging fewer.
+  - The first and last months are usually partial. On the seed data they are December 2025
+    (claims start at the seed date minus 365 days) and December 2026 (up to the seed date), so
+    their counts and changes look low. Clients should treat edge months with care.
+- **Regression library: statsmodels** (pandas for the data frame).
+  - The endpoint reports R², adjusted R², and each coefficient with its standard error and
+    p-value. statsmodels' OLS gives all of these directly. scikit-learn gives coefficients and
+    R² but no standard errors or p-values, so those would have had to be computed by hand.
+  - New dependencies: `pandas` and `statsmodels`, which bring in numpy, scipy and patsy. They
+    make the image larger (about 190 MB unpacked on a dev machine); acceptable for an
+    analytics API.
+- **The model:** ordinary least squares of `annual_charges` on `age`, `bmi`, `smoker` (0/1) and
+  region one-hot encoded, plus an intercept.
+  - The alphabetically first region present is the reference level and is left out, so the
+    design isn't collinear. Its name is returned as `reference_region`, and the region
+    coefficients are differences from it.
+  - Sex and children are not predictors, as specified.
+  - If the data can't support a fit, the endpoint returns 409 `insufficient_data` instead of a
+    meaningless number. That covers fewer than terms + 10 rows, no smokers or no non-smokers,
+    or collinear predictors.
+- **The smoker ratio is kept apart from the model.** `descriptive` holds plain group means:
+  mean `annual_charges` for smokers divided by that for non-smokers, with the group sizes. It
+  answers "how much more do smokers cost?" without controlling for age or BMI. The regression's
+  `smoker` coefficient is the difference with those held fixed. The two are different numbers
+  on purpose.
+- **No caching: the model is refitted on every request.**
+  - A request takes about 10 ms locally for 1337 rows, and only staff can call it. A cache
+    would add staleness and per-process state across Render instances for no visible gain.
+  - Every response carries `computed_at`. A short-lived cache can be added if the data grows.
+- **Read-only:** every endpoint only runs `SELECT`s; no route writes. The tests check that
+  table counts don't change across all six, and Postgres' write counters didn't move when the
+  endpoints were called against the seeded database.
+- **On the seed data** (1337 people): R² 0.749. The smoker coefficient is +$23,851, age is
+  +$258 a year and BMI +$340 a point. Smokers' mean charges are 3.80 times non-smokers'. A
+  refit straight from `backend/data/insurance.csv` gives the same figures.
+
+**Not done yet:**
+- No date filters (for example a custom window for the breakdowns); every endpoint covers all
+  claims.
+- No minimum group size before a category is shown. Staff-only access makes this acceptable
+  for now.
