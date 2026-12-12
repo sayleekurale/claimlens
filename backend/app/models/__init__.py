@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.claim import Claim
+from app.models.document import EMBEDDING_DIMENSIONS, Document, DocumentChunk
 from app.models.enums import ClaimStatus, UserRole
 from app.models.insured_person import InsuredPerson
 from app.models.policy import Policy
@@ -10,6 +11,9 @@ __all__ = [
     "Base",
     "Claim",
     "ClaimStatus",
+    "Document",
+    "DocumentChunk",
+    "EMBEDDING_DIMENSIONS",
     "InsuredPerson",
     "Policy",
     "RefreshToken",

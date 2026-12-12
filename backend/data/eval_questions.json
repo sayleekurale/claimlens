@@ -1,0 +1,71 @@
+{
+  "description": "Evaluation set for the policy assistant. Written before any retrieval or prompt tuning. Answerable questions list the fact(s) that must appear in the answer (matched case-insensitively, ignoring commas and spaces) and the document that holds them; unanswerable questions must be refused.",
+  "questions": [
+    {
+      "id": "health-pre-existing",
+      "question": "How long is the waiting period for pre-existing conditions under the health policy?",
+      "answerable": true,
+      "expected_document": "Northwind CarePlus Health Insurance Policy",
+      "expected_facts": ["36 months"]
+    },
+    {
+      "id": "health-cataract",
+      "question": "What is the most the health policy pays for cataract surgery?",
+      "answerable": true,
+      "expected_document": "Northwind CarePlus Health Insurance Policy",
+      "expected_facts": ["$2,000"]
+    },
+    {
+      "id": "motor-deductible-large-engine",
+      "question": "What is the compulsory deductible for a car with an engine bigger than 1,500cc?",
+      "answerable": true,
+      "expected_document": "Northwind DriveSafe Private Car Insurance Policy",
+      "expected_facts": ["$400"]
+    },
+    {
+      "id": "motor-theft-police",
+      "question": "My car was stolen. How quickly do I have to report it to the police?",
+      "answerable": true,
+      "expected_document": "Northwind DriveSafe Private Car Insurance Policy",
+      "expected_facts": ["24 hours"]
+    },
+    {
+      "id": "home-flood-waiting",
+      "question": "When does flood cover start on a new home insurance policy?",
+      "answerable": true,
+      "expected_document": "Northwind HomeShield Homeowners Insurance Policy",
+      "expected_facts": ["14 days"]
+    },
+    {
+      "id": "home-valuable-limit",
+      "question": "What is the limit for a single valuable item that is not listed in the home policy schedule?",
+      "answerable": true,
+      "expected_document": "Northwind HomeShield Homeowners Insurance Policy",
+      "expected_facts": ["$5,000"]
+    },
+    {
+      "id": "life-suicide",
+      "question": "What does the term life policy pay if the life assured dies by suicide in the first year?",
+      "answerable": true,
+      "expected_document": "Northwind LifeSecure Term Life Insurance Policy",
+      "expected_facts": ["80%"]
+    },
+    {
+      "id": "life-revival",
+      "question": "How long do I have to revive a lapsed term life policy?",
+      "answerable": true,
+      "expected_document": "Northwind LifeSecure Term Life Insurance Policy",
+      "expected_facts": ["5 years"]
+    },
+    {
+      "id": "absent-life-premium-rate",
+      "question": "What is the annual premium for a $500,000 term life policy for a 35-year-old non-smoker?",
+      "answerable": false
+    },
+    {
+      "id": "absent-home-alarm-discount",
+      "question": "Do I get a premium discount on the home policy for installing a monitored burglar alarm?",
+      "answerable": false
+    }
+  ]
+}

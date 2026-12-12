@@ -32,6 +32,19 @@ class Settings(BaseSettings):
         default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS), alias="ALLOWED_ORIGINS"
     )
 
+    # Policy assistant. Without a key the app still starts; /assistant/ask answers 503.
+    gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-001", alias="GEMINI_EMBEDDING_MODEL"
+    )
+    gemini_answer_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_ANSWER_MODEL")
+    assistant_top_k: int = Field(default=5, ge=1, le=20, alias="ASSISTANT_TOP_K")
+    # Cosine similarity of the best chunk below which the question is refused without an LLM
+    # call. Chosen from measured scores; see docs/decisions.md.
+    assistant_min_similarity: float = Field(
+        default=0.60, ge=0.0, le=1.0, alias="ASSISTANT_MIN_SIMILARITY"
+    )
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg_driver(cls, value: str) -> str:
@@ -40,6 +53,14 @@ class Settings(BaseSettings):
                 return _PSYCOPG_SCHEME + value.removeprefix(scheme)
         if not value.startswith(_PSYCOPG_SCHEME):
             raise ValueError("DATABASE_URL must be a postgresql:// or postgresql+psycopg:// URL")
+        return value
+
+    @field_validator("gemini_api_key", mode="before")
+    @classmethod
+    def empty_key_is_unset(cls, value: object) -> object:
+        # `GEMINI_API_KEY=` (the .env.example placeholder) means "not configured".
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("allowed_origins", mode="before")

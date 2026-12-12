@@ -83,6 +83,36 @@ It is safe to run again: rows already seeded are skipped. The formulas and distr
 >   uv run python -m scripts.seed_data --allow-remote
 > ```
 
+## AI policy assistant
+
+`POST /api/v1/assistant/ask` answers questions about four fictional sample policies from a
+fictional insurer, Northwind Assurance (health, motor, home, term life). It answers only from
+those documents and cites the excerpts it used. Any signed-in user can call it.
+
+```bash
+curl -s -X POST localhost:8000/api/v1/assistant/ask \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"question": "How long is the waiting period for pre-existing conditions?"}'
+```
+
+The response is `{answer, grounded, citations: [{document_title, page_number, excerpt, score}]}`.
+When the documents don't cover the question, `grounded` is `false` and `citations` is empty.
+Without a Gemini key the rest of the API works, and this endpoint returns 503.
+
+Set it up locally (run from `backend/`):
+
+1. Put a Google Gemini API key in `backend/.env` as `GEMINI_API_KEY=…`. That file is
+   git-ignored; never commit a key. On Render, set it as an environment variable.
+2. `uv run alembic upgrade head` creates the `documents` and `document_chunks` tables.
+3. `uv run python -m scripts.ingest_policies` extracts, chunks, embeds and stores the PDFs in
+   `data/policies/`. Running it again skips unchanged files; `--force` re-ingests everything.
+4. `uv run python -m scripts.eval_assistant` runs the 10 evaluation questions against the real
+   API. The latest results are in [docs/eval-results.md](docs/eval-results.md).
+
+The PDFs are generated from the Markdown sources next to them with
+`uv run python -m scripts.build_policy_pdfs`. Models, chunking, the similarity threshold and the
+guardrails are explained in [docs/decisions.md](docs/decisions.md) ("AI policy assistant").
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`:
