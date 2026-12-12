@@ -68,7 +68,7 @@ for the role-gated routes that come next. No admin-facing user management yet.
   (409); that is the usual trade-off for sign-up and is accepted for now.
 - **Registration always creates `customer`.** Request bodies reject unknown fields (422), so a
   client cannot send `role`.
-- **Errors use FastAPI's `{"detail": ...}` shape**, which every endpoint so far already uses.
+- **Errors used FastAPI's `{"detail": ...}` shape.** Superseded by the error envelope below.
   Token fields use the OAuth 2.0 names (`access_token`, `refresh_token`, `token_type`,
   `expires_in`).
 - **Admin and analyst accounts are seeded directly in the database until Module 4.** There is
@@ -86,3 +86,108 @@ for the role-gated routes that come next. No admin-facing user management yet.
 **Not done yet:**
 - No rate limiting on login.
 - Expired or revoked `refresh_tokens` rows are not cleaned up.
+
+## 2026-12-12: Error envelope, policies and claims
+
+**Context:** The API needs policy and claim CRUD with role-scoped access, and every error
+response needs a single shape clients can rely on.
+
+**Decisions:**
+- **Every 4xx/5xx response uses one envelope:**
+  ```json
+  {"error": {"code": "not_found", "message": "Policy not found"}}
+  ```
+  `code` is a stable snake_case string for programs to branch on; `message` is for people and
+  may change. `details` appears only when there is per-field information. Today that means
+  validation errors, as a list of `{"field", "message", "type"}`, e.g. `"field": "body.email"`.
+  The codes are `bad_request`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`,
+  `conflict`, `validation_error` (also the code for 422 business-rule failures),
+  `invalid_reference`, `service_unavailable` and `internal_error`.
+- **App-level exception handlers produce it** (`app/core/errors.py`, registered in `main.py`);
+  routes never build error bodies. Routes raise `ApiError` (or FastAPI's `HTTPException`, which
+  is mapped to a code from its status). The handlers cover:
+  - Starlette HTTP exceptions, including unknown routes and wrong methods.
+  - Validation errors. These never echo the submitted `input` (it can be a password) or `ctx`.
+  - `IntegrityError`: a foreign-key or unique violation becomes **409 `conflict`** with a fixed
+    message, never the raw database text; any other integrity error is a logged 500.
+  - Anything unhandled: a logged, generic 500.
+
+  Headers survive, so 401 still sends `WWW-Authenticate: Bearer`.
+- **Behavior change for existing endpoints.** Every auth error body changed from
+  `{"detail": "..."}` to the envelope; status codes, messages and headers are unchanged. The auth
+  code itself was not edited: its `HTTPException`s now go through the global handler. One existing
+  test assertion (`test_login_with_an_unknown_email_returns_the_same_401`) was updated to the new
+  shape. `/health` was also changed:
+  - Before: 503 with `{"status": "degraded", "db": "error"}`.
+  - Now: 503 with the envelope (`service_unavailable`, "Database unreachable"), so monitors
+    should check the status code.
+  - The 200 body is unchanged.
+- **Other users' rows return 404, not 403.** A customer who asks for a policy or claim that is
+  not theirs gets the same 404 as for an ID that does not exist. A 403 would confirm that the ID
+  exists, and IDs are sequential, so it would let a customer count other people's policies and
+  claims. 403 stays reserved for "your role cannot do this at all", which keeps the 401/403
+  distinction from the auth section. Customer list endpoints filter in SQL, so other users' rows
+  are never fetched.
+- **Ownership:** a customer owns rows tied to an insured person whose `user_id` is theirs.
+  Nothing links a user to an insured person through the API yet (the insured-person data is
+  imported), so in practice that link is set in the database.
+- **Role rules.** Every route uses the existing `require_role`, through the named gates in
+  `app/api/roles.py`:
+
+  | | customer | analyst | admin |
+  |---|---|---|---|
+  | List and get policies or claims | own only | any | any |
+  | Create policy | own insured person; status forced to `pending` | no | any, may set status |
+  | Update policy | no | any | any |
+  | Delete policy | no | no | yes, unless claims exist (409) |
+  | File claim | on own policy | no | on any policy |
+  | Claim status `submitted` ↔ `under_review` | no | yes | yes |
+  | Record or change a decision | no | no | yes |
+
+  Decisions are `approved`, `partially_approved`, `rejected` and `amount_approved`. Analysts
+  triage and admins decide; once a claim is decided, only an admin can change its status.
+  Every status change sets `reviewed_by` to the caller; deciding sets `decided_at`, and moving
+  back to an undecided status clears it.
+- **A referenced row the caller cannot use is a 422 `invalid_reference`, not a 404.** Examples:
+  filing a claim on someone else's policy, or on a policy that does not exist. The request URL
+  exists; it is a field in the body that is wrong. For the same reason as above, the message is
+  "not found" whether the row is missing or belongs to someone else.
+- **Policies are hard-deleted, and only when nothing references them.**
+  `claims.policy_id ON DELETE RESTRICT` already blocks deleting a policy that has claims; the
+  API surfaces it as 409 `conflict` through the `IntegrityError` handler instead of checking
+  first, so a claim filed at the same moment cannot slip past.
+  - There is no soft delete: nothing else needs it yet, and a `deleted_at` column would have to
+    be filtered in every query.
+  - Claims have no delete endpoint: they are records of what was filed and decided. The same
+    handler would turn a RESTRICT violation from any future delete into a clean 409.
+- **Read models are separate from write models, and customers get their own.**
+  - `PolicyCreate`, `PolicyUpdate` and `PolicyRead`.
+  - `ClaimCreate`, `ClaimStatusUpdate`, and `ClaimRead` for customers.
+  - `ClaimStaffRead` for analysts and admins; it adds `reviewed_by` and `is_synthetic`.
+
+  Customers are served `ClaimRead`, which has no internal fields, so a missing filter cannot
+  leak them. Write models reject unknown fields, so clients cannot set `status`, `claim_number`,
+  `is_synthetic` or decision fields at creation. `policy_number` and `claim_number` are
+  generated by the server (`POL-`/`CLM-` and 12 random hex digits).
+- **Business rules checked at write time:**
+  - A policy's `end_date` must be after its `start_date`.
+  - A claim may not exceed its policy's coverage, and its incident date must fall within the
+    policy period and not in the future.
+  - `partially_approved` needs an `amount_approved` below the claimed amount; `approved`
+    defaults it to the claimed amount; other statuses must not send one.
+- **Lists use page/page_size pagination.**
+  - The envelope is `{"data": [...], "pagination": {"page", "page_size", "total_items",
+    "total_pages"}}`.
+  - `page_size` defaults to 20 and is capped at 100.
+  - Lists are ordered by `id`, so pages are stable.
+  - Filters: policies by `status` and `region` (a join to the insured person); claims by
+    `policy_id` and `status`.
+
+  Offset pagination is chosen over keyset for now: the UI needs page numbers and totals, and the
+  tables are small. Each list runs one count query and one page query, with no per-row queries.
+  Moving to keyset is the planned fix once deep pages get slow.
+
+**Not done yet:**
+- Policy `status` is free text (the column is `text`); there is no fixed list of values yet.
+- No endpoint to manage insured persons or link them to users.
+- No audit trail of status changes beyond the latest `reviewed_by` and `decided_at`.

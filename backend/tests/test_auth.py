@@ -125,7 +125,9 @@ def test_login_with_an_unknown_email_returns_the_same_401(client: TestClient) ->
     response = login(client, "nobody@example.com")
 
     assert response.status_code == 401
-    assert response.json() == {"detail": "Invalid email or password"}
+    assert response.json() == {
+        "error": {"code": "unauthorized", "message": "Invalid email or password"}
+    }
 
 
 # --- /me and token validation ---------------------------------------------------------
