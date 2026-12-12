@@ -939,3 +939,24 @@ A page at `/assistant` for `POST /api/v1/assistant/ask`, open to every signed-in
   - None of them ship in the bundle.
   - Plain unit tests still run in Node. Page tests opt in with a `@vitest-environment jsdom`
     comment.
+
+## 2026-12-12: Expose Retry-After through CORS
+
+- The CORS middleware now sets `expose_headers=["Retry-After"]`.
+- Why: the frontend is served from another origin, so a browser lets the page read only the
+  safelisted response headers. Without this, the assistant page could never read `Retry-After` on
+  a 429, and could only say "try again later".
+- Only `Retry-After` is exposed. It holds a number of seconds and nothing about the user or the
+  server.
+- Nothing else changed: the allowed origins, methods and request headers are the same, and
+  credentials mode is still off.
+- Starlette adds the `Access-Control-Expose-Headers` line to every response to a request that has
+  an `Origin` header, including disallowed origins. Only `Access-Control-Allow-Origin` depends on
+  the allow list.
+  - Without `Allow-Origin`, the browser refuses the page any access to the response, so the expose
+    list has no effect there.
+  - Stripping the line would need custom middleware around Starlette's, for no security gain.
+- Tests assert that:
+  - an allowed origin gets `Allow-Origin` and an exposed list of exactly `Retry-After`;
+  - a disallowed origin gets no `Allow-Origin` and no credentials header. Its only CORS header is
+    that static expose line.

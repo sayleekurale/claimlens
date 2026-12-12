@@ -18,6 +18,8 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    # Lets the frontend read when a 429 can be retried; browsers hide it cross-origin otherwise.
+    expose_headers=["Retry-After"],
 )
 register_exception_handlers(app)
 app.include_router(api_router)
