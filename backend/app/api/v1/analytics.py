@@ -13,9 +13,9 @@ from app.analytics.regression import (
     load_insured_persons,
 )
 from app.api.deps import require_role
+from app.api.roles import ANALYTICS_READERS
 from app.core.errors import ApiError
 from app.db.session import get_db
-from app.models import UserRole
 from app.schemas.analytics import ClaimBreakdown, MonthlyTrends, RegressionInsight
 from app.schemas.common import ErrorResponse, error_responses
 
@@ -23,7 +23,7 @@ from app.schemas.common import ErrorResponse, error_responses
 router = APIRouter(
     prefix="/analytics",
     tags=["analytics"],
-    dependencies=[Depends(require_role(UserRole.ANALYST, UserRole.ADMIN))],
+    dependencies=[Depends(require_role(*ANALYTICS_READERS))],
     responses=error_responses(401, 403),
 )
 

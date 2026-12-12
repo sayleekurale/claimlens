@@ -5,6 +5,8 @@ class UserRole(enum.StrEnum):
     ADMIN = "admin"
     ANALYST = "analyst"
     CUSTOMER = "customer"
+    # Read-only: analytics and the policy assistant, nothing that changes data (the public demo).
+    VIEWER = "viewer"
 
 
 class ClaimStatus(enum.StrEnum):

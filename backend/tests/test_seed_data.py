@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.security import verify_password
@@ -11,6 +11,7 @@ from app.models import Claim, ClaimStatus, InsuredPerson, Policy, User, UserRole
 from scripts.seed_data import (
     CLAIMS_FRACTION,
     DECIDED_STATUSES,
+    DEMO_ACCOUNT_EMAIL,
     STAFF_ACCOUNTS,
     SeedConfigError,
     claim_number,
@@ -20,6 +21,7 @@ from scripts.seed_data import (
     plan_row,
     policy_number,
     premium_for,
+    resolve_demo_password,
     resolve_passwords,
     seed,
     split_amount,
@@ -282,3 +284,69 @@ def test_seeded_rows_link_user_person_and_policy(db_session: Session, dataset) -
         row.smoker,
     )
     assert (person.region, person.annual_charges) == (row.region, row.annual_charges)
+
+
+# --- demo viewer account ------------------------------------------------------------------------
+
+DEMO_PASSWORD = "demo-password-1234"
+
+
+def test_demo_password_comes_only_from_the_environment(monkeypatch) -> None:
+    monkeypatch.delenv("SEED_DEMO_PASSWORD", raising=False)
+    assert resolve_demo_password() is None
+
+    monkeypatch.setenv("SEED_DEMO_PASSWORD", "short")
+    with pytest.raises(SeedConfigError, match="at least"):
+        resolve_demo_password()
+
+    monkeypatch.setenv("SEED_DEMO_PASSWORD", DEMO_PASSWORD)
+    assert resolve_demo_password() == DEMO_PASSWORD
+
+
+@pytest.fixture
+def no_demo_account(db_session: Session) -> None:
+    """A local database may already hold the demo account; remove it inside the test."""
+    db_session.execute(delete(User).where(User.email == DEMO_ACCOUNT_EMAIL))
+    db_session.flush()
+
+
+def _demo(db: Session) -> User | None:
+    db.expire_all()
+    return db.scalars(select(User).where(User.email == DEMO_ACCOUNT_EMAIL)).one_or_none()
+
+
+def test_seeding_creates_the_demo_viewer_once(db_session: Session, no_demo_account) -> None:
+    first = seed(db_session, [], as_of=AS_OF, demo_password=DEMO_PASSWORD, **PASSWORDS)
+    created = _demo(db_session)
+
+    assert first.demo_account == f"created {DEMO_ACCOUNT_EMAIL}"
+    assert created is not None
+    assert created.role is UserRole.VIEWER
+    assert verify_password(created.password_hash, DEMO_PASSWORD)
+    before = (created.id, created.password_hash, created.created_at)
+
+    # A second run, even with another password, neither duplicates nor changes the account.
+    second = seed(db_session, [], as_of=AS_OF, demo_password="another-password-99", **PASSWORDS)
+    after = _demo(db_session)
+
+    assert second.demo_account == f"{DEMO_ACCOUNT_EMAIL} already exists, unchanged"
+    assert (after.id, after.password_hash, after.created_at) == before
+    count = db_session.scalar(
+        select(func.count()).select_from(User).where(User.email == DEMO_ACCOUNT_EMAIL)
+    )
+    assert count == 1
+
+
+def test_no_demo_password_means_no_demo_account(db_session: Session, no_demo_account) -> None:
+    report = seed(db_session, [], as_of=AS_OF, **PASSWORDS)
+
+    assert report.demo_account == "skipped: SEED_DEMO_PASSWORD not set"
+    assert _demo(db_session) is None
+
+
+def test_demo_email_held_by_another_role_is_an_error(db_session: Session, no_demo_account) -> None:
+    db_session.add(User(email=DEMO_ACCOUNT_EMAIL, password_hash="x", role=UserRole.CUSTOMER))
+    db_session.flush()
+
+    with pytest.raises(SeedConfigError, match="expected viewer"):
+        seed(db_session, [], as_of=AS_OF, demo_password=DEMO_PASSWORD, **PASSWORDS)

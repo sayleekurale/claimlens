@@ -15,7 +15,8 @@ export interface AuthContextValue {
   logout: () => Promise<void>
 }
 
-export const STAFF_ROLES: ReadonlySet<UserRole> = new Set(['admin', 'analyst'])
+/** Roles that see the analytics dashboard: staff, and the read-only viewer (the public demo). */
+export const DASHBOARD_ROLES: ReadonlySet<UserRole> = new Set(['admin', 'analyst', 'viewer'])
 
 export const AuthContext = createContext<AuthContextValue | null>(null)
 

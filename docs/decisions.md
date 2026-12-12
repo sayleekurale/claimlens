@@ -960,3 +960,73 @@ A page at `/assistant` for `POST /api/v1/assistant/ask`, open to every signed-in
   - an allowed origin gets `Allow-Origin` and an exposed list of exactly `Retry-After`;
   - a disallowed origin gets no `Allow-Origin` and no credentials header. Its only CORS header is
     that static expose line.
+
+## 2026-12-13: Read-only viewer role and public demo account
+
+- A new role, `viewer`, backs a public demo login (`demo.viewer@example.com`) that anyone can use
+  from the README or the login page.
+- **Why a new role and not a published analyst login.**
+  - Analysts can move claims between `submitted` and `under_review` and update policies, and
+    every status change records them as `reviewed_by`. A public analyst password would let anyone
+    rewrite shared demo data and leave their changes attributed to a staff account.
+  - Analysts also list and open every policy and claim. The demo only needs the aggregate
+    analytics and the assistant, so the viewer gets those and nothing else.
+  - A separate role keeps the rule simple to check: no route that changes data lists `viewer`,
+    so the demo is read-only by construction rather than by remembering to block it route by
+    route. A new write route is closed to it unless someone adds it on purpose.
+  - Changing the analyst rules instead would have changed existing behaviour for real staff.
+- **What the viewer can do.**
+
+  | | viewer |
+  |---|---|
+  | Analytics (all six `/analytics/*` endpoints) | yes, same data as staff |
+  | Policy assistant (`POST /assistant/ask`) | yes, same rate limits as everyone (10/hour per user, 150/day in total) |
+  | `GET /auth/me`, refresh, logout | yes |
+  | List or get policies or claims | no (403) |
+  | Create, update or delete a policy | no (403) |
+  | File a claim, change its status or record a decision | no (403) |
+
+- **How the gates are built.** `app/api/roles.py` now has two broad gates:
+  - `RecordRole` (customer, analyst, admin): the policy and claim reads, unchanged for those
+    three roles. Customers still see only their own rows.
+  - `AnyRole` (every role, viewer included): used only by the assistant, which changes no
+    business data. Its request log is bookkeeping for the rate limit.
+  - The analytics router gate is `ANALYTICS_READERS` (analyst, admin, viewer).
+  - The write gates (`CustomerOrAdmin`, `Staff`, `AdminOnly`) are unchanged and do not include
+    the viewer.
+  - The role comes from the access token, as for every other role, so the 401/403 split is the
+    same: an unusable token is 401, a viewer on a write route is 403 `forbidden`.
+- **Tests** call every write endpoint as a viewer and assert 403 and that nothing changed. They
+  then send the same request as an admin and expect success, so the 403 is known to come from the
+  role and not from a bad request body.
+- **Registration cannot create a viewer.** `POST /auth/register` always creates a customer and its
+  schema forbids extra fields. A body with `role` (admin, analyst, viewer or customer) is a 422,
+  and a test covers each value.
+- **Migration.** `user_role` is a Postgres enum, so the migration runs
+  `ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'viewer'`.
+  - Postgres cannot drop an enum value. The downgrade therefore deletes viewer accounts, renames
+    the type, creates it again without `viewer`, converts the column and drops the old type.
+  - Deleting those users is safe: every foreign key to `users` is `ON DELETE CASCADE` (refresh
+    tokens, assistant requests) or `SET NULL` (insured persons, `reviewed_by`). A viewer can own
+    or review nothing, so in practice only its tokens and request log go.
+- **Seeding the demo account.**
+  - `scripts.seed_data` creates the account when `SEED_DEMO_PASSWORD` is set, and skips it
+    otherwise.
+  - It has no default password, unlike the customer and staff seeds. The demo password is
+    published on purpose, so it is set explicitly wherever the account should exist, local or
+    remote. The `--allow-remote` guard and the remote password rules for the other accounts
+    apply unchanged.
+  - The run is idempotent: an existing demo account is left exactly as it is, password included,
+    even if the variable holds a different value. If the email belongs to another role, the run
+    stops with an error instead of changing that account.
+- **Frontend.**
+  - `STAFF_ROLES` became `DASHBOARD_ROLES` (admin, analyst, viewer), and `RequireStaff` became
+    `RequireDashboardRole`, because "staff" no longer describes who may open the dashboard. The
+    viewer lands on the dashboard and gets both header links, like staff.
+  - The frontend has no controls that change data (only chart toggles, retry buttons and sign
+    out), so there is nothing to hide from the viewer.
+  - The login page has a "Try the demo" box. It shows the email and password from one constant in
+    `src/demo.ts`, and its button fills the form without submitting it.
+- **Known trade-off:** the demo shares the assistant's daily budget of 150 questions with
+  everyone else. Busy demo use can use it up for the day. That is the point of the global cap
+  (it protects the free Gemini quota), so the viewer gets no separate allowance.

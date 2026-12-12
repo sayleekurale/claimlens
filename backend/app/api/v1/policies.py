@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.pagination import Pagination, paginate
-from app.api.roles import AdminOnly, AnyRole, CustomerOrAdmin, Staff
+from app.api.roles import AdminOnly, CustomerOrAdmin, RecordRole, Staff
 from app.api.scoping import is_customer, visible_policies
 from app.core.errors import ApiError
 from app.db.session import get_db
@@ -28,7 +28,7 @@ def _not_found() -> ApiError:
 
 @router.get("", response_model=Page[PolicyRead], responses=error_responses(401, 403))
 def list_policies(
-    caller: AnyRole,
+    caller: RecordRole,
     db: DbSession,
     page: Pagination,
     policy_status: Annotated[str | None, Query(alias="status", max_length=50)] = None,
@@ -45,7 +45,7 @@ def list_policies(
 
 
 @router.get("/{policy_id}", response_model=PolicyRead, responses=error_responses(401, 403, 404))
-def get_policy(policy_id: int, caller: AnyRole, db: DbSession) -> Policy:
+def get_policy(policy_id: int, caller: RecordRole, db: DbSession) -> Policy:
     policy = db.scalars(visible_policies(caller).where(Policy.id == policy_id)).one_or_none()
     if policy is None:
         raise _not_found()

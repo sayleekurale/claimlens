@@ -23,6 +23,7 @@ const USERS: Record<UserRole, User> = {
   admin: { id: 1, email: 'admin@example.test', role: 'admin' },
   analyst: { id: 2, email: 'analyst@example.test', role: 'analyst' },
   customer: { id: 3, email: 'customer@example.test', role: 'customer' },
+  viewer: { id: 4, email: 'viewer@example.test', role: 'viewer' },
 }
 
 /**

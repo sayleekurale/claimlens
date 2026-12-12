@@ -54,16 +54,26 @@ def test_register_creates_a_customer_and_stores_only_an_argon2_hash(
     assert PASSWORD not in stored.password_hash
 
 
-def test_register_rejects_a_client_supplied_role(client: TestClient, db_session: Session) -> None:
+@pytest.mark.parametrize("role", ["admin", "analyst", "viewer", "customer"])
+def test_register_rejects_a_client_supplied_role(
+    client: TestClient, db_session: Session, role: str
+) -> None:
     response = client.post(
         "/api/v1/auth/register",
-        json={"email": "sneaky@example.com", "password": PASSWORD, "role": "admin"},
+        json={"email": "sneaky@example.com", "password": PASSWORD, "role": role},
     )
 
     assert response.status_code == 422
     assert (
         db_session.scalars(select(User).where(User.email == "sneaky@example.com")).first() is None
     )
+
+
+def test_register_always_creates_a_customer(client: TestClient) -> None:
+    response = register(client, "plain@example.com")
+
+    assert response.status_code == 201
+    assert response.json()["role"] == "customer"
 
 
 def test_register_returns_409_for_an_email_that_differs_only_in_case(client: TestClient) -> None:

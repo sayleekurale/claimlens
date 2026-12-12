@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.pagination import Pagination, paginate
-from app.api.roles import AnyRole, CustomerOrAdmin, Staff
+from app.api.roles import CustomerOrAdmin, RecordRole, Staff
 from app.api.scoping import is_customer, visible_claims, visible_policies
 from app.core.errors import ApiError
 from app.db.session import get_db
@@ -63,7 +63,7 @@ def _present(claim: Claim, caller: AccessTokenClaims) -> ClaimRead:
     },
 )
 def list_claims(
-    caller: AnyRole,
+    caller: RecordRole,
     db: DbSession,
     page: Pagination,
     policy_id: int | None = None,
@@ -90,7 +90,7 @@ def list_claims(
         **error_responses(401, 403, 404),
     },
 )
-def get_claim(claim_id: int, caller: AnyRole, db: DbSession) -> ClaimRead:
+def get_claim(claim_id: int, caller: RecordRole, db: DbSession) -> ClaimRead:
     claim = db.scalars(visible_claims(caller).where(Claim.id == claim_id)).one_or_none()
     if claim is None:
         raise _not_found()

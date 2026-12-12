@@ -312,7 +312,7 @@ describe('routing and access', () => {
     expect(api.analytics()).toHaveLength(0)
   })
 
-  it.each(['admin', 'analyst'] as const)('shows %s both pages in the header, marking the current one', async (role) => {
+  it.each(['admin', 'analyst', 'viewer'] as const)('shows %s both pages in the header, marking the current one', async (role) => {
     fakeApi(role)
     renderAt('/assistant')
     const user = userEvent.setup()

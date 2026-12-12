@@ -1,7 +1,8 @@
 // Mirrors backend/app/schemas/auth.py and backend/app/schemas/analytics.py.
 // Money arrives as decimal strings; percentages, ratios and model statistics as numbers.
 
-export type UserRole = 'admin' | 'analyst' | 'customer'
+/** viewer is read-only: the dashboard and the assistant, and it cannot change anything. */
+export type UserRole = 'admin' | 'analyst' | 'customer' | 'viewer'
 
 export interface User {
   id: number

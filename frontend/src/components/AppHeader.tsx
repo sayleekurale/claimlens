@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom'
 
-import { STAFF_ROLES, useAuth } from '../auth/context'
+import { DASHBOARD_ROLES, useAuth } from '../auth/context'
 import { ASSISTANT_PATH, DASHBOARD_PATH } from '../routes'
 
 const NAV = [
@@ -8,11 +8,11 @@ const NAV = [
   { to: ASSISTANT_PATH, label: 'Assistant', end: false },
 ]
 
-/** Top bar for signed-in pages. Staff get links to both pages; customers only use the assistant. */
+/** Top bar for signed-in pages. Staff and viewers get links to both pages; customers only use the assistant. */
 export function AppHeader({ subtitle }: { subtitle: string }) {
   const { state, logout } = useAuth()
   const user = state.status === 'signed-in' ? state.user : null
-  const isStaff = user !== null && STAFF_ROLES.has(user.role)
+  const seesDashboard = user !== null && DASHBOARD_ROLES.has(user.role)
 
   return (
     <header className="sticky top-0 z-10 border-b border-black/10 bg-white/95 backdrop-blur">
@@ -22,7 +22,7 @@ export function AppHeader({ subtitle }: { subtitle: string }) {
             <span className="text-sm font-semibold tracking-wide text-accent uppercase">ClaimLens</span>
             <span className="hidden text-sm text-ink-muted sm:inline">{subtitle}</span>
           </div>
-          {isStaff && (
+          {seesDashboard && (
             <nav aria-label="Main">
               <ul className="flex items-center gap-1 text-sm">
                 {NAV.map((item) => (

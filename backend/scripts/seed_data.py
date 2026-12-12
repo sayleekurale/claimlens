@@ -5,6 +5,7 @@ Usage, from backend/:
     uv run python -m scripts.seed_data [--as-of YYYY-MM-DD] [--allow-remote]
 
 Every dataset row becomes a customer user, an insured person and one policy with 1-4 claims.
+With SEED_DEMO_PASSWORD set, it also creates the read-only demo account (role viewer).
 The script writes to whatever DATABASE_URL is configured, in one transaction, and is safe to
 re-run: a row whose policy number already exists is skipped. The formulas and distributions
 are documented in docs/decisions.md ("Seed data").
@@ -74,6 +75,10 @@ STAFF_ACCOUNTS: tuple[tuple[str, UserRole], ...] = (
     ("seed.analyst2@example.com", UserRole.ANALYST),
 )
 REVIEWER_INDEXES = tuple(i for i, (_, role) in enumerate(STAFF_ACCOUNTS) if role is UserRole.ADMIN)
+
+# The public demo login (role viewer: analytics and the assistant, no changes). Its password
+# always comes from SEED_DEMO_PASSWORD; without it the account is not created.
+DEMO_ACCOUNT_EMAIL = "demo.viewer@example.com"
 
 # Local-only passwords, documented in the README. Remote databases must set the env vars.
 DEFAULT_CUSTOMER_PASSWORD = "seed-customer-pass"  # noqa: S105 (documented local-only seed value)
@@ -151,6 +156,7 @@ class SeedReport:
     rows_skipped: int = 0
     claims_inserted: int = 0
     staff_created: list[str] = field(default_factory=list)
+    demo_account: str = "skipped: SEED_DEMO_PASSWORD not set"
 
 
 def _cents(value: Decimal) -> Decimal:
@@ -344,6 +350,22 @@ def resolve_passwords(*, local: bool) -> tuple[str, str]:
     return passwords[0], passwords[1]
 
 
+def resolve_demo_password() -> str | None:
+    """The demo account's password from SEED_DEMO_PASSWORD, or None to skip the account.
+
+    There is no default: the demo password is published on purpose, so it is set explicitly
+    wherever the account should exist, local or remote.
+    """
+    value = os.environ.get("SEED_DEMO_PASSWORD")
+    if not value:
+        return None
+    if len(value) < MIN_PASSWORD_LENGTH:
+        raise SeedConfigError(
+            f"SEED_DEMO_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
+        )
+    return value
+
+
 # --- Database ---------------------------------------------------------------------------------
 
 
@@ -374,6 +396,27 @@ def _ensure_staff(session: Session, password: str, report: SeedReport) -> list[i
     return ids
 
 
+def _ensure_demo(session: Session, password: str, report: SeedReport) -> None:
+    """Create the demo viewer once. An existing account is left exactly as it is."""
+    role = session.scalar(select(User.role).where(User.email == DEMO_ACCOUNT_EMAIL))
+    if role is None:
+        session.execute(
+            insert(User),
+            [
+                {
+                    "email": DEMO_ACCOUNT_EMAIL,
+                    "password_hash": hash_password(password),
+                    "role": UserRole.VIEWER,
+                }
+            ],
+        )
+        report.demo_account = f"created {DEMO_ACCOUNT_EMAIL}"
+    elif role is not UserRole.VIEWER:
+        raise SeedConfigError(f"{DEMO_ACCOUNT_EMAIL} exists with role {role}, expected viewer")
+    else:
+        report.demo_account = f"{DEMO_ACCOUNT_EMAIL} already exists, unchanged"
+
+
 def seed(
     session: Session,
     rows: Sequence[DatasetRow],
@@ -381,6 +424,7 @@ def seed(
     as_of: date,
     customer_password: str,
     staff_password: str,
+    demo_password: str | None = None,
     start_index: int = 1,
 ) -> SeedReport:
     """Insert every row whose policy number does not exist yet. Does not commit.
@@ -391,6 +435,8 @@ def seed(
     report = SeedReport()
     session.execute(select(func.pg_advisory_xact_lock(ADVISORY_LOCK_KEY)))
     staff_ids = _ensure_staff(session, staff_password, report)
+    if demo_password is not None:
+        _ensure_demo(session, demo_password, report)
 
     plans = [plan_row(i, row, as_of=as_of) for i, row in enumerate(rows, start=start_index)]
     done = set(
@@ -526,6 +572,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not local and not args.allow_remote:
             raise SeedConfigError(f"{target} is not local; pass --allow-remote to seed it")
         customer_password, staff_password = resolve_passwords(local=local)
+        demo_password = resolve_demo_password()
         rows = load_dataset()
     except SeedConfigError as exc:
         print(f"seed_data: {exc}", file=sys.stderr)
@@ -539,12 +586,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             as_of=args.as_of,
             customer_password=customer_password,
             staff_password=staff_password,
+            demo_password=demo_password,
         )
         session.commit()
         print(
             f"Inserted {report.rows_inserted} rows ({report.claims_inserted} claims), "
             f"skipped {report.rows_skipped} already seeded; "
-            f"staff created: {', '.join(report.staff_created) or 'none'}"
+            f"staff created: {', '.join(report.staff_created) or 'none'}; "
+            f"demo account: {report.demo_account}"
         )
         _print_totals(session)
     return 0

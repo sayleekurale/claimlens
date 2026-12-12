@@ -2,7 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { AuthProvider } from './auth/AuthProvider'
 import { RequireAuth } from './auth/RequireAuth'
-import { RequireStaff } from './auth/RequireStaff'
+import { RequireDashboardRole } from './auth/RequireDashboardRole'
 import { AssistantPage } from './pages/AssistantPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
@@ -17,9 +17,9 @@ export default function App() {
           <Route
             path={DASHBOARD_PATH}
             element={
-              <RequireStaff>
+              <RequireDashboardRole>
                 <DashboardPage />
-              </RequireStaff>
+              </RequireDashboardRole>
             }
           />
           <Route

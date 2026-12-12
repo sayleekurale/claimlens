@@ -13,6 +13,18 @@ fictional insurer, Northwind Assurance.
 > The API runs on a free instance that sleeps when idle, so the first request after a quiet spell
 > can take about a minute.
 
+## Try it
+
+Sign in to the live demo with the read-only demo account (the login page has a button that fills
+it in):
+
+| Email | Password |
+|---|---|
+| `demo.viewer@example.com` | `ClaimLens-Demo-2026` |
+
+It can browse the analytics dashboard and ask the policy assistant, but it cannot create, change
+or delete anything, and it cannot open individual policies or claims.
+
 ## Screenshots
 
 ![Claims dashboard with monthly trends and the smoker comparison](docs/images/dashboard.png)
@@ -148,7 +160,8 @@ npm run dev        # http://localhost:5173
 ```
 
 - Sign in with a seeded account (see "Seed data" below).
-  - Admins and analysts land on the dashboard and have header links to both pages.
+  - Admins, analysts and the demo viewer land on the dashboard and have header links to both
+    pages.
   - Customers land on the assistant and cannot open the dashboard. The browser sends no
     analytics requests for them, and the API would refuse them anyway.
 - **Assistant page** (`/assistant`) asks `POST /api/v1/assistant/ask` (see "AI policy assistant"
@@ -188,14 +201,16 @@ npm run dev        # http://localhost:5173
 ## Seed data (local development)
 
 Load the 1337-row insurance dataset as customers, insured persons and policies, plus about
-3000 synthetic claims and four staff accounts:
+3000 synthetic claims and four staff accounts. Set `SEED_DEMO_PASSWORD` to also create the
+read-only demo account, `demo.viewer@example.com` (role `viewer`):
 
 ```bash
 cd backend
-uv run python -m scripts.seed_data
+SEED_DEMO_PASSWORD='ClaimLens-Demo-2026' uv run python -m scripts.seed_data
 ```
 
-It is safe to run again: rows already seeded are skipped. The formulas and distributions are in
+It is safe to run again: rows already seeded are skipped, and an existing demo account is left
+unchanged. The formulas and distributions are in
 [docs/decisions.md](docs/decisions.md) ("Seed data").
 
 > **Seed passwords: local development only. Never reuse them for a real account.**
@@ -214,6 +229,10 @@ It is safe to run again: rows already seeded are skipped. The formulas and distr
 > SEED_CUSTOMER_PASSWORD='…' SEED_STAFF_PASSWORD='…' DATABASE_URL='<neon url>' \
 >   uv run python -m scripts.seed_data --allow-remote
 > ```
+>
+> The demo password is the one exception: it is public on purpose, because the account can
+> change nothing. It has no default; the demo account exists only where `SEED_DEMO_PASSWORD` is
+> set, and it must match the password shown on the login page (`frontend/src/demo.ts`).
 
 ## AI policy assistant
 
