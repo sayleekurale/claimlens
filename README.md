@@ -25,6 +25,37 @@ The backend container runs `alembic upgrade head` before it starts uvicorn.
 | `uv run alembic revision --autogenerate -m "..."` | New migration from model changes |
 | `uv run alembic upgrade head` | Apply migrations to the database in `DATABASE_URL` |
 | `uv run alembic check` | Fail if models and migrations have drifted (CI runs this) |
+| `uv run python -m scripts.seed_data` | Load the insurance dataset and synthetic claims (idempotent) |
+
+## Seed data (local development)
+
+Load the 1337-row insurance dataset as customers, insured persons and policies, plus about
+3000 synthetic claims and four staff accounts:
+
+```bash
+cd backend
+uv run python -m scripts.seed_data
+```
+
+It is safe to run again: rows already seeded are skipped. The formulas and distributions are in
+[docs/decisions.md](docs/decisions.md) ("Seed data").
+
+> **Seed passwords: local development only. Never reuse them for a real account.**
+>
+> | Accounts | Password |
+> |---|---|
+> | Seed customers (`<first>.<last>.<nnnn>@example.com`, e.g. from `SELECT email FROM users`) | `seed-customer-pass` |
+> | Seed staff: `seed.admin1@example.com`, `seed.admin2@example.com` (admin), `seed.analyst1@example.com`, `seed.analyst2@example.com` (analyst) | `seed-staff-password` |
+>
+> These defaults only work against a local database. For any other host (Neon included) the
+> script needs `--allow-remote`, and it refuses to run unless you choose new passwords through
+> `SEED_CUSTOMER_PASSWORD` and `SEED_STAFF_PASSWORD`. The defaults are published here, so they
+> must never protect accounts on a shared database:
+>
+> ```bash
+> SEED_CUSTOMER_PASSWORD='…' SEED_STAFF_PASSWORD='…' DATABASE_URL='<neon url>' \
+>   uv run python -m scripts.seed_data --allow-remote
+> ```
 
 ## Continuous integration
 

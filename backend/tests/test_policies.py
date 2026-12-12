@@ -109,18 +109,21 @@ def test_staff_list_is_paginated_and_filterable_by_status_and_region(
     client, make_user, make_insured_person, make_policy
 ):
     _, analyst = make_user(UserRole.ANALYST)
-    north = make_insured_person(region="northeast")
-    south = make_insured_person(region="southwest")
+    # Regions no real row can have, so the counts hold on a database that already has data.
+    north = make_insured_person(region="test-region-north")
+    south = make_insured_person(region="test-region-south")
     wanted = [make_policy(north, status="active") for _ in range(3)]
     make_policy(north, status="lapsed")
     make_policy(south, status="active")
 
     first = client.get(
-        URL, params={"status": "active", "region": "northeast", "page_size": 2}, headers=analyst
+        URL,
+        params={"status": "active", "region": "test-region-north", "page_size": 2},
+        headers=analyst,
     )
     second = client.get(
         URL,
-        params={"status": "active", "region": "northeast", "page_size": 2, "page": 2},
+        params={"status": "active", "region": "test-region-north", "page_size": 2, "page": 2},
         headers=analyst,
     )
 

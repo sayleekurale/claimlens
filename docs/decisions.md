@@ -278,3 +278,106 @@ deployed yet; this entry records how it will be.
   request scheme. Nothing builds absolute URLs from it today except FastAPI's trailing-slash
   redirects.
 - Render deploys are not gated on CI passing.
+
+## 2026-12-12: Seed data (insurance dataset and synthetic claims)
+
+**Context:** The app needs realistic data: insured people with real age, BMI, smoker and region
+values and the charges they produced, which the planned regression endpoint will model, plus
+policies and claims for the CRUD and review flows. The seed must run against any `DATABASE_URL`
+and be safe to run twice.
+
+**Decisions:**
+- **Dataset: "Medical Cost Personal Datasets"** (Kaggle; the copy at
+  `stedy/Machine-Learning-with-R-datasets/master/insurance.csv`). It is a well-known public
+  dataset: 1338 rows of `age, sex, bmi, children, smoker, region, charges`, with no
+  identifiers. Its charges follow age, BMI and smoking in a clear way, which is what the
+  regression needs.
+- **One exact duplicate is dropped, leaving 1337 rows.**
+  - The row `19,male,30.59,0,no,northwest,1639.5631` appears twice, on file lines 197 and 583.
+    The second copy is removed.
+  - Rows are compared as whole lines, and nothing else was changed apart from adding a final
+    newline.
+  - The result is committed as `backend/data/insurance.csv`. Its row order matters: the
+    idempotency key below is the row's position.
+- **Values are stored at the columns' scale.**
+  - `annual_charges` is the dataset's `charges`, rounded half-up to the cent for
+    `numeric(12,2)`. The source has up to 6 decimals; the largest change is 0.005.
+  - `bmi` is rounded to 2 decimals for `numeric(5,2)`. This affects 317 of the 1337 values, by
+    at most 0.005.
+  - `age`, `sex`, `children`, `smoker` and `region` are copied as they are.
+- **The script is `backend/scripts/seed_data.py`, not `app/db/seed.py`.**
+  - It is a one-off operator tool, not part of the API. The Docker image copies only `app/`,
+    so neither the script nor the CSV ships in the runtime image.
+  - Run it from `backend/` with `uv run python -m scripts.seed_data`. It uses the configured
+    `DATABASE_URL`, so it works the same against compose or Neon.
+- **Each dataset row (1-based index `n`) becomes:**
+  - A `customer` user `<first>.<last>.<nnnn>@example.com`. The names are drawn from fixed lists.
+    `example.com` is reserved, so these addresses can never reach a real person.
+  - An `insured_persons` row linked to that user, with the values above.
+  - One policy:
+    - `policy_number` `POL-SEED-<nnnn>`, type `health`.
+    - `premium` = `annual_charges / 10`, rounded half-up to whole units. The schema does not
+      define a billing period for `premium`; this is the formula, not a claim about one.
+    - `coverage_amount` = 50 × premium, about 5× annual charges, so no claim comes close to it.
+    - `status` is drawn with weights active 90 / lapsed 7 / cancelled 3. The run produced 1209
+      active, 89 lapsed and 39 cancelled.
+    - Terms are two years, starting 12–18 months before the as-of date, so every policy
+      covers the claim window. Lapsed and cancelled policies end 30–150 days before the as-of
+      date; that is when they stopped.
+- **Claims: 1–4 per policy**, drawn with weights 1:35, 2:30, 3:20, 4:15. The run produced 2953
+  claims (450/384/277/226 policies with 1/2/3/4 claims).
+  - **Amounts:** a policy's claims sum to exactly **80% of its `annual_charges`**. The 80/20
+    split mirrors common coinsurance, where the insurer pays 80%. The total is split into
+    random positive cent amounts that add up exactly.
+  - **Status weights:** approved 70, partially approved 7, submitted 15, rejected 8.
+    - "Pending" is `submitted`: filed, not yet picked up. `under_review` is not seeded,
+      because in the API that status records an analyst as reviewer.
+    - A policy that ended more than 44 days before the as-of date cannot still have a pending
+      claim, so its claims are drawn from the decided statuses only. The run therefore came
+      out at approved 72.7%, submitted 13.2%, rejected 7.6% and partially approved 6.5%.
+  - **Dates:**
+    - All incidents fall in the trailing 12 months, within the policy's term.
+    - A claim is filed 1–14 days after its incident, during office hours, in UTC.
+    - Decided claims have incidents more than 44 days ago and are decided 3–30 days after
+      filing.
+    - Pending claims have incidents in the last 44 days. No date is later than the day before
+      the as-of date.
+  - **Approved amounts:** `approved` approves the full amount; `partially_approved` approves
+    40–90% of it (always above zero and below the claim). Other statuses have none. This
+    matches the API's rules.
+  - **Claim types**, by weight: outpatient 40, pharmacy 25, diagnostic 15, inpatient 10,
+    emergency 10.
+  - **Reviewer:** `reviewed_by` is a random seeded **admin** for decided claims and `NULL` for
+    pending ones. The request said "analyst/admin", but only admins may record a decision
+    (role rules above), so an analyst reviewer on an approved claim would be data the API
+    could never produce. `REVIEWER_INDEXES` in the script changes this.
+  - **`is_synthetic = true`** on every seeded claim. `users`, `insured_persons` and `policies`
+    have no such column. The insured people are real dataset rows, and the seeded users and
+    policies are recognisable by their keys (`POL-SEED-`, `CLM-SEED-` and the email pattern).
+- **Staff accounts:** `seed.admin1@`, `seed.admin2@`, `seed.analyst1@` and
+  `seed.analyst2@example.com`.
+  - Before this, no code created staff accounts; the auth section's SQL insert was the only
+    path.
+  - Each account is created only if its email does not exist. An existing account with that
+    email but another role stops the seed.
+- **Idempotency key: the policy number `POL-SEED-<row index>`.**
+  - The whole seed runs in one transaction. Rows whose policy number already exists are
+    skipped as a whole: user, person, policy and claims.
+  - A second run inserts nothing, and a crash leaves nothing half-written.
+  - A transaction-level advisory lock (`pg_advisory_xact_lock`) makes concurrent runs wait for
+    each other. The unique constraints on the numbers and on email are the final guard.
+  - Inserts are batched, one multi-row `INSERT … RETURNING` per table, rather than one per row.
+  - Generation is reproducible: each row has its own random generator seeded from its index.
+    `--as-of` fixes the end of the claim window (default: today).
+- **Seed passwords:** documented in the README's "Seed data" section, for local databases only.
+  - All seed customers share one password, and all seed staff share another. Each password is
+    hashed once (Argon2id) and the hash is reused.
+  - Against a non-local host (anything but `localhost`, `127.0.0.1`, `::1` or `db`), the script
+    requires `--allow-remote` and refuses to run unless `SEED_CUSTOMER_PASSWORD` and
+    `SEED_STAFF_PASSWORD` are set. The README defaults are public, and on Neon they would open
+    admin accounts to anyone who read them.
+
+**Not done yet:**
+- No way to remove seed data other than SQL, using the `POL-SEED-` and `CLM-SEED-` keys and the
+  email pattern.
+- Policy and claim `type` and policy `status` are still free text; the seed uses the values above.
