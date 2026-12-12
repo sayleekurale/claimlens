@@ -1030,3 +1030,41 @@ A page at `/assistant` for `POST /api/v1/assistant/ask`, open to every signed-in
 - **Known trade-off:** the demo shares the assistant's daily budget of 150 questions with
   everyone else. Busy demo use can use it up for the day. That is the point of the global cap
   (it protects the free Gemini quota), so the viewer gets no separate allowance.
+
+## 2026-12-13: API landing page and themed API docs
+
+- `GET /` is a landing page and `GET /docs` is the API reference, both in the frontend's visual
+  language. They are two static HTML files in `app/web/html`, read once at import and served by
+  `app/web/pages.py`. Neither touches the database, settings or auth, and both are left out of the
+  OpenAPI schema. The Docker image already copies all of `app/`, so they ship without changes to
+  the Dockerfile.
+- **No API changes.** `/openapi.json` is byte-for-byte the same as before. A test checks that it
+  equals the schema of an app holding only the API router.
+- **Status pill.** The page calls `/api/v1/health` and shows only whether it answered `ok`:
+  "Checking…", then "Waking up…" after 3 seconds (the free host sleeps and can take about a minute
+  to wake), then "All systems operational" or "Unavailable".
+  - One automatic retry after a fast failure, a 70-second overall timeout and a "Try again"
+    button.
+  - The facts row lists only things that don't drift (JWT with rotating refresh tokens,
+    PostgreSQL with pgvector, the four roles). A test count would go stale.
+- **Scalar for `/docs`.** Scalar is themed through CSS variables, so the palette, the system font
+  stack and the radii match the frontend in light and dark.
+  - Version 1.88.0 is pinned on jsDelivr, using the single-file `standalone.js` build.
+  - The `<script>` carries a sha384 subresource-integrity hash. I computed it from the published
+    file and checked it against jsDelivr's own SHA-256 for that file, so the browser refuses any
+    other bytes.
+  - If the CDN fails, the page links to Swagger UI and the raw document instead.
+- **Scalar settings.**
+  - `theme: 'none'` with our variables passed as `customCss`.
+  - No `darkMode` or `forceDarkModeState`. Without them Scalar follows the system setting live,
+    which `forceDarkModeState` would pin. Its toggle is hidden, so it stores nothing.
+  - `proxyUrl: ''`, so "Test request" calls this API directly and never goes through
+    `proxy.scalar.com`. Without it the reference falls back to that proxy.
+  - The agent drawer, developer tools and telemetry are off.
+  - The page loads only from jsDelivr and its own origin.
+- **Fallbacks.** The stock Swagger UI moved to `/swagger`, with its OAuth2 redirect at
+  `/swagger/oauth2-redirect`. Nothing uses that redirect, since auth is a bearer token. `/redoc`
+  is unchanged.
+- **Trade-off:** `/docs` now depends on a third-party CDN. The pin and the integrity hash make it
+  safe but not available offline. `/swagger` also loads from jsDelivr (FastAPI's default), so
+  `/openapi.json` is the one fully local option.
