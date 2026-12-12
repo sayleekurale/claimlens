@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Enum, Identity, Text, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Enum, Identity, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -9,6 +9,9 @@ from app.models.enums import UserRole
 
 class User(Base):
     __tablename__ = "users"
+    # Emails are stored lowercased, which makes the unique constraint on `email`
+    # case-insensitive at the database level, not only in application code.
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     email: Mapped[str] = mapped_column(Text, unique=True)

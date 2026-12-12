@@ -31,3 +31,58 @@
   Postgres on 5432. Set `POSTGRES_HOST_PORT` to override.
 - **The `vector` extension is enabled in the initial migration** (`pgvector/pgvector:pg16` image)
   so embedding columns can be added later without changing infrastructure.
+
+## 2026-12-12: Authentication
+
+**Context:** Register, login, refresh, logout and `/auth/me`, plus a `require_role` dependency
+for the role-gated routes that come next. No admin-facing user management yet.
+
+**Decisions**
+
+- **Passwords: Argon2id via `argon2-cffi`** with the library's default parameters (RFC 9106
+  low-memory profile). Hashes are upgraded on the next successful login if the defaults change.
+  Passwords must be 12–128 characters; the cap bounds the cost of a single hash.
+- **Access tokens: HS256 JWTs from `pyjwt`, valid for 15 minutes.** Claims are `sub` (user id,
+  as a string per the JWT spec), `role`, `iat` and `exp`; all four are required when decoding.
+  `JWT_SECRET` signs them. Access tokens are not stored, so they cannot be revoked early; the
+  short lifetime is the mitigation.
+- **Refresh tokens are opaque, not JWTs:** 256 random bits (`secrets.token_urlsafe(32)`), valid
+  for 7 days. Only the SHA-256 hex digest is stored, in `refresh_tokens.token_hash` (unique).
+  SHA-256 rather than Argon2 because the token is high-entropy (no brute-force risk) and the
+  digest must be deterministic to look it up through the index.
+- **Rotation is one atomic statement.** `/auth/refresh` runs
+  `UPDATE ... SET revoked_at = now WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > now
+  RETURNING user_id`. Two concurrent refreshes with the same token cannot both succeed, and a
+  revoked token is rejected with 401. A used token only fails itself: it does not revoke the
+  user's other sessions.
+- **401 vs 403.** 401 (with `WWW-Authenticate: Bearer`) means no usable credentials: missing,
+  garbled, badly signed or expired token, or a token for a deleted user. 403 means a valid token
+  whose `role` is not allowed. `require_role` reads the role from the token, so a role change
+  takes effect when the current access token expires (at most 15 minutes).
+- **Email uniqueness is enforced in the database.** The existing `uq_users_email` constraint, plus
+  `ck_users_email_lowercase` (`email = lower(email)`), which makes uniqueness case-insensitive.
+  The API lowercases emails before storing or looking them up. Registration inserts and catches
+  the unique violation (409) rather than checking first, so concurrent sign-ups cannot race.
+- **Login does not reveal which emails exist:** unknown email and wrong password return the same
+  401, and an unknown email still pays for one Argon2 verification. Registration does reveal it
+  (409); that is the usual trade-off for sign-up and is accepted for now.
+- **Registration always creates `customer`.** Request bodies reject unknown fields (422), so a
+  client cannot send `role`.
+- **Errors use FastAPI's `{"detail": ...}` shape**, which every endpoint so far already uses.
+  Token fields use the OAuth 2.0 names (`access_token`, `refresh_token`, `token_type`,
+  `expires_in`).
+- **Admin and analyst accounts are seeded directly in the database until Module 4.** There is
+  deliberately no API to create them. Use a one-off SQL insert:
+  1. From `backend/`, generate a hash (the password is prompted for, so it stays out of shell
+     history):
+     `uv run python -c "import getpass; from app.core.security import hash_password; print(hash_password(getpass.getpass()))"`
+  2. Open psql with `docker compose exec db psql -U claimlens -d claimlens` and run
+     `INSERT INTO users (email, password_hash, role) VALUES ('analyst@example.com', '<hash>', 'analyst');`
+     Keep the hash in single quotes (it contains `$`). The email must be lowercase, and the
+     role is `admin` or `analyst`.
+
+  This path skips the API's 12-character minimum, so choose a strong password.
+
+**Not done yet:**
+- No rate limiting on login.
+- Expired or revoked `refresh_tokens` rows are not cleaned up.
