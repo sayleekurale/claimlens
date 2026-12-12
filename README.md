@@ -99,11 +99,23 @@ The response is `{answer, grounded, citations: [{document_title, page_number, ex
 When the documents don't cover the question, `grounded` is `false` and `citations` is empty.
 Without a Gemini key the rest of the API works, and this endpoint returns 503.
 
+To protect the free-tier Gemini quota, questions are rate limited:
+- at most **10 per user per rolling hour**;
+- at most **150 per UTC day across all users** (registration is open, so the shared cap matters).
+
+Over either limit the response is `429` with a `Retry-After` header in seconds. Requests rejected
+with 401 or 422 don't count; a request that reaches the provider counts even if the provider then
+fails. Change the limits with `ASSISTANT_USER_LIMIT`, `ASSISTANT_USER_WINDOW_SECONDS` and
+`ASSISTANT_DAILY_LIMIT`. Set the daily cap from the real limit on the AI Studio rate-limits page;
+the reasoning is in [docs/decisions.md](docs/decisions.md) ("Rate limits on the policy
+assistant").
+
 Set it up locally (run from `backend/`):
 
 1. Put a Google Gemini API key in `backend/.env` as `GEMINI_API_KEY=…`. That file is
    git-ignored; never commit a key. On Render, set it as an environment variable.
-2. `uv run alembic upgrade head` creates the `documents` and `document_chunks` tables.
+2. `uv run alembic upgrade head` creates the `documents`, `document_chunks` and
+   `assistant_requests` tables.
 3. `uv run python -m scripts.ingest_policies` extracts, chunks, embeds and stores the PDFs in
    `data/policies/`. Running it again skips unchanged files; `--force` re-ingests everything.
 4. `uv run python -m scripts.eval_assistant` runs the 10 evaluation questions against the real

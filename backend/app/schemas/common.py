@@ -22,6 +22,7 @@ _ERROR_DESCRIPTIONS = {
     404: "Not found, or not visible to the caller",
     409: "Conflicts with related records",
     422: "Request validation failed",
+    429: "Rate limit reached; retry after the number of seconds in Retry-After",
     503: "A dependency is unavailable",
 }
 

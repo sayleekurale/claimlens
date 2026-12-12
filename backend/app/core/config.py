@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     assistant_min_similarity: float = Field(
         default=0.60, ge=0.0, le=1.0, alias="ASSISTANT_MIN_SIMILARITY"
     )
+    # Rate limits on /assistant/ask, to keep within the provider's free-tier quota. The window is
+    # capped at a day so the two-day cleanup of old rows never removes rows still counted.
+    assistant_user_limit: int = Field(default=10, ge=1, alias="ASSISTANT_USER_LIMIT")
+    assistant_user_window_seconds: int = Field(
+        default=3600, ge=60, le=86400, alias="ASSISTANT_USER_WINDOW_SECONDS"
+    )
+    assistant_daily_limit: int = Field(default=150, ge=1, alias="ASSISTANT_DAILY_LIMIT")
 
     @field_validator("database_url")
     @classmethod

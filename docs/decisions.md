@@ -720,7 +720,128 @@ excerpts it used. Frontend work is a later step.
   behave the same on an empty database and on one with real ingested chunks.
 
 **Known limits and follow-ups**
-- No per-user rate limit on `/assistant/ask` yet. Each question costs up to two API calls, so it
-  should get one before a public launch.
 - Removing a PDF does not delete its rows. Ingestion only adds and updates.
 - Retrieval sees only text. Table structure is flattened into one line of words.
+
+## 2026-12-12: Rate limits on the policy assistant
+
+`POST /api/v1/assistant/ask` now has two limits that protect the shared free-tier Gemini quota.
+Over either one, the response is 429 with a `Retry-After` header.
+
+**Why both limits**
+- Registration is open: `POST /api/v1/auth/register` needs no authentication, creates a
+  customer account, and checks neither the email nor the request rate.
+- So anyone can create as many accounts as they like, and a per-user limit alone does not
+  protect the quota. The global daily cap is the real backstop. The per-user limit stops one
+  account, or a buggy client, from using up the day's cap on its own.
+
+**Limits chosen** (all settings, overridable from the environment)
+- `ASSISTANT_USER_LIMIT=10` per `ASSISTANT_USER_WINDOW_SECONDS=3600` (a rolling hour).
+  - That is enough for a person exploring the documents.
+  - One account can use at most 10 of the day's 150 per hour.
+  - The window is capped at one day in settings, so the cleanup below never removes rows still
+    being counted.
+- `ASSISTANT_DAILY_LIMIT=150` per UTC day, across all users and all roles.
+- What I verified about the free tier, and what I did not:
+  - **Verified:** `gemini-3.8-flash` allows 20 requests per day per project. A 429 named
+    `GenerateRequestsPerDayPerProjectPerModel-FreeTier` with the value 20. That limit is why the
+    answer model is now `gemini-3.5-flash-lite`.
+  - **Not verified:** the daily limit for `gemini-3.5-flash-lite`. Google does not publish it,
+    and reading it from a 429 means using up the quota first. The nearest public figure is a
+    forum report of about 500 requests per day for an earlier Flash-Lite model.
+  - **Not verified:** the daily limit for the embedding model.
+- Each accepted question costs one embedding request and at most one generation request. A
+  question refused below the similarity threshold makes no generation request. Retries on 429 or
+  5xx can add up to two more attempts per call.
+- Google resets daily quotas at midnight Pacific time, but this cap resets at UTC midnight. The
+  end of one UTC day and the start of the next can fall within a single Pacific day, so up to
+  300 accepted questions can land in one provider day.
+- If the figure of about 500 per day holds, 150 a day (300 at that worst case) leaves headroom
+  for retries, eval runs (10 questions per run) and development use of the same key.
+- **Check the real limit** on the AI Studio rate-limits page for the project. Then set
+  `ASSISTANT_DAILY_LIMIT` to about a third of it, because of the Pacific/UTC overlap. With a
+  20-a-day model, for example, the cap would have to be about 6.
+- If the provider limit is reached anyway, the endpoint fails cleanly with 503, as before.
+
+**Database-backed, not in memory**
+- In-memory counters reset on every restart or deploy.
+- They are also counted per process: two instances double the limit. Render can run more than
+  one instance, and a restart would hand out a fresh daily allowance.
+- The table `assistant_requests` (id, user_id FK with `ON DELETE CASCADE`, created_at) has two
+  indexes:
+  - `(user_id, created_at)` for the per-user window. As its leading column, `user_id` also
+    covers the foreign key.
+  - `(created_at)` for the daily count and the cleanup.
+- Redis would also work, but it would be one more service to run for at most 150 writes a day.
+  Postgres is already there.
+
+**Race safety: one transaction-level advisory lock**
+- `reserve()` runs inside one short transaction:
+  1. take `pg_advisory_xact_lock(<fixed key>)`;
+  2. count the user's rows in the window and all rows since UTC midnight;
+  3. insert a row if both counts are under their limits;
+  4. delete old rows.
+- The endpoint then commits at once. That records the question and releases the lock.
+- Without the lock, two requests could both count 9 and both insert.
+- I removed the lock to prove the test catches this: 11 of 12 simultaneous requests got through
+  a limit of 3. With the lock, exactly 3 do.
+- One global lock rather than a per-user lock, because the daily cap counts rows across all
+  users. A per-user row lock (`SELECT … FOR UPDATE` on `users`) would still let two different
+  users race past the cap.
+- Every reservation is serialised. The lock is held for a few milliseconds and the endpoint takes
+  at most 150 questions a day, so the cost is negligible.
+- A transaction-level lock is released on commit or rollback, and if the connection drops. A
+  crashed request cannot leave it held.
+- Rejected alternatives:
+  - `SERIALIZABLE` isolation: correct, but it needs a retry loop around serialization failures.
+  - Counter rows with `UPDATE … WHERE count < limit`: they would need a separate row per window
+    and could not express a rolling window.
+
+**Timing and what counts**
+- The question is recorded **before** any provider call, in its own committed transaction.
+  - No transaction is open during the embedding or generation calls. `answer_question` keeps its
+    own rule of ending its read transaction before the model call.
+  - So a request that then fails at the provider (503) still counts: it may have used quota.
+  - A question refused below the similarity threshold also counts, because it made an embedding
+    call.
+- Not counted:
+  - 401: the role check runs as a dependency before the handler.
+  - 422: the body is validated before the handler.
+  - A request refused with 429 writes nothing, so retrying while limited does not push the
+    retry time further out.
+- One more case counts: with no `GEMINI_API_KEY` the request is still recorded before it answers
+  503. That only happens on a misconfigured server, and keeping one code path is simpler.
+- "Now" comes from the application clock (`request_time`, a FastAPI dependency the tests
+  override). Instances keep NTP time, and a few seconds of skew does not matter for windows of an
+  hour or a day.
+
+**Response**
+- 429 with the existing error envelope: `{"error": {"code": "too_many_requests", "message":
+  "Too many questions. Please try again later."}}`.
+- The same message covers both limits. It reveals no counts or limits; the client learns only
+  when to retry.
+- `Retry-After` is a whole number of seconds.
+  - For the per-user limit, it is the time until enough of the oldest questions leave the
+    rolling window.
+  - For the daily cap, it is the time until the next UTC midnight.
+  - When both limits apply, it is the later of the two.
+- The server log records which limit was hit (`user` or `global`), but never the user id or the
+  question.
+
+**Cleanup**
+- Each accepted request also deletes rows older than two days, in the same locked transaction,
+  using the `created_at` index.
+- Two days exceeds both windows: the per-user window is capped at one day, and the daily count
+  goes back at most 24 hours.
+- At no more than 150 inserts a day the table stays in the hundreds of rows. No scheduled job is
+  needed.
+
+**Tests**
+- Tests control the clock through the `request_time` dependency, so nothing sleeps.
+- Each test clears `assistant_requests` inside its rolled-back transaction. Rows from real use of
+  a local database cannot affect the counts.
+- The concurrency tests use separately committed transactions on their own connections:
+  - a 12-thread burst against a limit of 3;
+  - a deterministic case where a second reservation blocks until the first commits, then sees
+    its row.
+  - They create and delete their own committed user. Its rows go with it through the cascade.

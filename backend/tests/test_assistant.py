@@ -26,13 +26,21 @@ from app.assistant.service import (
 )
 from app.core.config import get_settings
 from app.main import app
-from app.models import Document, DocumentChunk, UserRole
+from app.models import AssistantRequest, Document, DocumentChunk, UserRole
 from tests.assistant_fakes import FakeProvider, angled, unit_vector
 from tests.conftest import UserFactory
 
 URL = "/api/v1/assistant/ask"
 THRESHOLD = 0.6
 FAKE_KEY = "fake-gemini-key-for-leak-tests"
+
+
+@pytest.fixture(autouse=True)
+def no_recorded_requests(db_session: Session) -> None:
+    """Real questions already recorded today in a local database must not trip the rate limits
+    in these tests; the deletion is rolled back with the test transaction."""
+    db_session.execute(delete(AssistantRequest))
+    db_session.commit()
 
 
 @pytest.fixture
