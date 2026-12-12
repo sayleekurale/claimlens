@@ -19,7 +19,7 @@ const labelOf = (category: string) => GROUP_LABEL[category] ?? category
 
 function GroupTile({ group }: { group: CategoryBreakdown }) {
   return (
-    <div className="rounded-md border border-black/10 p-3">
+    <div className="rounded-md border border-line p-3">
       <p className="flex items-center gap-2 text-sm font-medium">
         <span className="size-2.5 rounded-full" style={{ backgroundColor: colorOf(group.category) }} aria-hidden />
         {labelOf(group.category)}
@@ -27,13 +27,13 @@ function GroupTile({ group }: { group: CategoryBreakdown }) {
       <p className="mt-2 text-2xl font-semibold">
         {group.average_claimed === null ? '—' : money(group.average_claimed)}
       </p>
-      <p className="text-xs text-ink-muted">average per claim</p>
+      <p className="text-xs text-ink-3">average per claim</p>
       <dl className="mt-3 grid grid-cols-2 gap-y-1 text-xs tabular-nums">
-        <dt className="text-ink-muted">Claims</dt>
+        <dt className="text-ink-3">Claims</dt>
         <dd className="text-right">{count(group.claim_count)}</dd>
-        <dt className="text-ink-muted">Total claimed</dt>
+        <dt className="text-ink-3">Total claimed</dt>
         <dd className="text-right">{money(group.total_claimed)}</dd>
-        <dt className="text-ink-muted">Share of total</dt>
+        <dt className="text-ink-3">Share of total</dt>
         <dd className="text-right">{percent(group.share_of_total_pct)}</dd>
       </dl>
     </div>
@@ -58,7 +58,7 @@ export function SmokerComparisonCard() {
             ))}
           </div>
           <div>
-            <p className="mb-1 text-xs text-ink-muted">Average amount per claim</p>
+            <p className="mb-1 text-xs text-ink-3">Average amount per claim</p>
             <ResponsiveContainer width="100%" height={96}>
               <BarChart
                 layout="vertical"

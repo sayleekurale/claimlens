@@ -61,7 +61,7 @@ export function BreakdownCard({ title, subtitle, load, boundsUnit = '' }: Breakd
         const ticks = niceTicks(Math.max(0, ...rows.map((r) => r[metric] ?? 0)))
         return (
         <div>
-          <p className="mb-2 text-xs text-ink-muted">
+          <p className="mb-2 text-xs text-ink-3">
             {metric === 'total' ? 'Total amount claimed' : 'Average amount per claim'}
           </p>
           <ResponsiveContainer width="100%" height={CHART_HEIGHT}>

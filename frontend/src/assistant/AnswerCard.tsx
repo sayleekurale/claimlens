@@ -3,7 +3,7 @@ import { useRef } from 'react'
 import type { AskResponse, Citation } from '../api/assistant'
 import { splitAnswer } from './citations'
 
-const FOCUS_RING = 'outline-accent focus-visible:outline-2 focus-visible:outline-offset-2'
+const FOCUS_RING = 'outline-link focus-visible:outline-2 focus-visible:outline-offset-2'
 
 /** A grounded answer with numbered sources, or a calm "not in the documents" note. */
 export function AnswerCard({ response, idPrefix }: { response: AskResponse; idPrefix: string }) {
@@ -11,9 +11,9 @@ export function AnswerCard({ response, idPrefix }: { response: AskResponse; idPr
 
   if (!response.grounded) {
     return (
-      <div className="mt-3 rounded-md border border-black/10 bg-black/[0.03] px-3 py-2.5" data-testid="not-found">
+      <div className="mt-3 rounded-md border border-line bg-surface-2 px-3 py-2.5" data-testid="not-found">
         <p className="text-sm text-ink">{response.answer}</p>
-        <p className="mt-1 text-xs text-ink-muted">
+        <p className="mt-1 text-xs text-ink-3">
           The four sample policies don’t cover this. Try asking about health, motor, home or term life cover.
         </p>
       </div>
@@ -46,7 +46,7 @@ export function AnswerCard({ response, idPrefix }: { response: AskResponse; idPr
                       const details = sourceRefs.current.get(n)
                       if (details) details.open = true
                     }}
-                    className={`rounded-sm font-medium text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent ${FOCUS_RING}`}
+                    className={`rounded-sm font-medium text-link underline decoration-link/40 underline-offset-2 hover:decoration-link ${FOCUS_RING}`}
                   >
                     {n}
                   </a>
@@ -59,8 +59,8 @@ export function AnswerCard({ response, idPrefix }: { response: AskResponse; idPr
       </p>
 
       {response.citations.length > 0 && (
-        <div className="mt-4 border-t border-hairline pt-3">
-          <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">Sources</h3>
+        <div className="mt-4 border-t border-line pt-3">
+          <h3 className="text-xs font-semibold tracking-wide text-ink-3 uppercase">Sources</h3>
           <ol className="mt-2 space-y-2">
             {response.citations.map((citation, i) => (
               <Source
@@ -95,20 +95,20 @@ function Source({
   return (
     <li id={id} className="scroll-mt-20 text-sm" data-testid="source">
       <div className="flex gap-2">
-        <span className="w-5 shrink-0 text-right font-medium text-ink-muted tabular-nums">{number}.</span>
+        <span className="w-5 shrink-0 text-right font-medium text-ink-3 tabular-nums">{number}.</span>
         <div className="min-w-0 flex-1">
           <p>
             <span className="font-medium">{citation.document_title}</span>
-            <span className="text-ink-muted">, page {citation.page_number}</span>
+            <span className="text-ink-3">, page {citation.page_number}</span>
           </p>
           <details ref={detailsRef} className="group mt-1">
             <summary
-              className={`inline-block cursor-pointer rounded-sm text-xs font-medium text-accent hover:underline ${FOCUS_RING}`}
+              className={`inline-block cursor-pointer rounded-sm text-xs font-medium text-link hover:underline ${FOCUS_RING}`}
             >
               <span className="group-open:hidden">Show excerpt</span>
               <span className="hidden group-open:inline">Hide excerpt</span>
             </summary>
-            <blockquote className="mt-2 border-l-2 border-hairline pl-3 text-xs leading-relaxed whitespace-pre-line text-ink-muted">
+            <blockquote className="mt-2 border-l-2 border-line pl-3 text-xs leading-relaxed whitespace-pre-line text-ink-3">
               {citation.excerpt}
             </blockquote>
           </details>

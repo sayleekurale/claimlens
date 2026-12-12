@@ -4,14 +4,14 @@ import { askAssistant, type AskResponse } from '../api/assistant'
 import { AnswerCard } from '../assistant/AnswerCard'
 import { describeFailure, type AskFailure } from '../assistant/errors'
 import { EXAMPLE_QUESTIONS, QUESTION_MAX_LENGTH, QUESTION_MIN_LENGTH, questionLength } from '../assistant/question'
-import { AppHeader } from '../components/AppHeader'
+import { AppShell } from '../components/AppShell'
 
 type Entry =
   | { id: number; question: string; status: 'pending' }
   | { id: number; question: string; status: 'answered'; response: AskResponse }
   | { id: number; question: string; status: 'failed'; failure: Exclude<AskFailure, { kind: 'invalid' | 'signed-out' }> }
 
-const FOCUS_RING = 'outline-accent focus-visible:outline-2 focus-visible:outline-offset-2'
+const FOCUS_RING = 'outline-link focus-visible:outline-2 focus-visible:outline-offset-2'
 
 export function AssistantPage() {
   const [draft, setDraft] = useState('')
@@ -106,20 +106,18 @@ export function AssistantPage() {
     : `${length} / ${QUESTION_MAX_LENGTH} characters`
 
   return (
-    <div className="min-h-screen">
-      <AppHeader subtitle="Policy assistant" />
-
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+    <AppShell>
+      <div className="mx-auto max-w-3xl">
         <div className="mb-5">
           <h1 className="text-xl font-semibold">Policy assistant</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <p className="mt-1 text-sm text-ink-3">
             Ask about four sample policies (health, motor, home and term life) from Northwind Assurance, a
             fictional insurer. Answers come only from those documents and cite the passages they use. This is a
             demonstration, not insurance or legal advice.
           </p>
         </div>
 
-        <form onSubmit={onSubmit} className="rounded-lg border border-black/10 bg-white p-4 shadow-sm sm:p-5" noValidate>
+        <form onSubmit={onSubmit} className="rounded-lg border border-line bg-surface p-4 shadow-sm sm:p-5" noValidate>
           <label htmlFor={`${ids}-question`} className="block text-sm font-medium">
             Your question
           </label>
@@ -137,20 +135,20 @@ export function AssistantPage() {
             aria-invalid={fieldError !== null || tooLong}
             aria-describedby={fieldError ? `${errorId} ${hintId}` : hintId}
             placeholder="For example: how soon must I report a car accident?"
-            className={`mt-1.5 block w-full resize-y rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 read-only:bg-black/[0.03] ${
+            className={`mt-1.5 block w-full resize-y rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 read-only:bg-surface-2 ${
               fieldError || tooLong
-                ? 'border-red-700 focus:ring-red-700/25'
-                : 'border-black/20 focus:border-accent focus:ring-accent/25'
+                ? 'border-red-700 dark:border-red-400 focus:ring-red-700/25'
+                : 'border-line-strong focus:border-accent focus:ring-accent/25'
             }`}
           />
           {fieldError && (
-            <p id={errorId} className="mt-1.5 text-sm text-red-700">
+            <p id={errorId} className="mt-1.5 text-sm text-red-700 dark:text-red-300">
               {fieldError}
             </p>
           )}
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <p id={hintId} className={`text-xs ${tooLong ? 'font-medium text-red-700' : 'text-ink-muted'}`}>
+            <p id={hintId} className={`text-xs ${tooLong ? 'font-medium text-red-700 dark:text-red-300' : 'text-ink-3'}`}>
               <span data-testid="char-count">{lengthMessage}</span>
               <span className="hidden sm:inline">
                 {' '}
@@ -164,14 +162,14 @@ export function AssistantPage() {
             <button
               type="submit"
               disabled={!canSubmit}
-              className={`rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-[#16539f] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              className={`rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
             >
               {inFlight ? 'Asking…' : 'Ask'}
             </button>
           </div>
 
-          <div className="mt-4 border-t border-hairline pt-3">
-            <p className="text-xs font-medium text-ink-muted" id={`${ids}-examples`}>
+          <div className="mt-4 border-t border-line pt-3">
+            <p className="text-xs font-medium text-ink-3" id={`${ids}-examples`}>
               Try an example
             </p>
             <ul className="mt-2 flex flex-wrap gap-2" aria-labelledby={`${ids}-examples`}>
@@ -181,7 +179,7 @@ export function AssistantPage() {
                     type="button"
                     onClick={() => fillExample(question)}
                     disabled={inFlight}
-                    className={`rounded-full border border-accent/30 bg-accent/5 px-3 py-1 text-left text-xs text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+                    className={`rounded-full border border-accent/30 bg-accent-soft px-3 py-1 text-left text-xs text-link hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
                   >
                     {question}
                   </button>
@@ -210,7 +208,7 @@ export function AssistantPage() {
                     aria-labelledby={`${ids}-q${entry.id}`}
                     aria-busy={entry.status === 'pending'}
                     // Clear of the sticky header when focus scrolls the card into view.
-                    className={`scroll-mt-28 rounded-lg border border-black/10 bg-white p-4 shadow-sm sm:p-5 ${FOCUS_RING}`}
+                    className={`scroll-mt-28 rounded-lg border border-line bg-surface p-4 shadow-sm sm:p-5 ${FOCUS_RING}`}
                   >
                     <h2 id={`${ids}-q${entry.id}`} className="text-sm font-semibold break-words">
                       <span className="sr-only">Question: </span>
@@ -233,17 +231,17 @@ export function AssistantPage() {
             </ol>
           </section>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   )
 }
 
 function PendingAnswer() {
   return (
     <div className="mt-3 space-y-2" aria-hidden="true">
-      <div className="h-3 w-11/12 animate-pulse rounded bg-black/[0.06]" />
-      <div className="h-3 w-9/12 animate-pulse rounded bg-black/[0.06]" />
-      <p className="pt-1 text-xs text-ink-muted">Searching the policy documents…</p>
+      <div className="h-3 w-11/12 animate-pulse rounded bg-skeleton" />
+      <div className="h-3 w-9/12 animate-pulse rounded bg-skeleton" />
+      <p className="pt-1 text-xs text-ink-3">Searching the policy documents…</p>
     </div>
   )
 }
@@ -261,7 +259,7 @@ function FailureNotice({
   return (
     <div
       className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5 ${
-        limited ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-red-200 bg-red-50 text-red-800'
+        limited ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100' : 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
       }`}
     >
       <p className="text-sm">{failure.message}</p>
@@ -270,7 +268,7 @@ function FailureNotice({
           type="button"
           onClick={onRetry}
           disabled={disabled}
-          className={`rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+          className={`rounded-md border border-red-300 dark:border-red-800 bg-surface px-3 py-1.5 text-xs font-medium text-red-800 dark:text-red-200 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
         >
           Try again
         </button>

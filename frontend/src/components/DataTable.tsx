@@ -11,7 +11,7 @@ export function DataTable({ columns, rows, caption }: { columns: Column[]; rows:
       <table className="w-full text-sm tabular-nums">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
-          <tr className="border-b border-black/10 text-xs text-ink-muted">
+          <tr className="border-b border-line text-xs text-ink-3">
             {columns.map((column) => (
               <th
                 key={column.header}
@@ -25,7 +25,7 @@ export function DataTable({ columns, rows, caption }: { columns: Column[]; rows:
         </thead>
         <tbody>
           {rows.map((cells, i) => (
-            <tr key={i} className="border-b border-black/5 last:border-0">
+            <tr key={i} className="border-b border-line last:border-0">
               {cells.map((cell, j) => (
                 <td
                   key={j}

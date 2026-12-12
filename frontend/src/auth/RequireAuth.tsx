@@ -5,7 +5,7 @@ import { useAuth } from './context'
 
 export function SessionCheck() {
   return (
-    <div className="grid min-h-screen place-items-center text-sm text-ink-muted" role="status">
+    <div className="grid min-h-screen place-items-center text-sm text-ink-3" role="status">
       Checking your session…
     </div>
   )

@@ -64,7 +64,7 @@ export function MonthlyTrendsCard({ className }: { className?: string }) {
         return (
           <div>
             {partial.length > 0 && (
-              <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="note">
+              <p className="mb-3 rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-100" role="note">
                 <span className="font-semibold">Partial months: </span>
                 {partial.map((r) => r.label).join(' and ')} cover only part of the month, because claims start and stop
                 part-way through them. Their lower totals, and the month-over-month swings into them, are expected,
@@ -90,7 +90,7 @@ export function MonthlyTrendsCard({ className }: { className?: string }) {
                   height={28}
                   iconType="plainline"
                   itemSorter={(item) => (item.dataKey === 'total' ? 0 : 1)}
-                  formatter={(value: string) => <span className="text-xs text-ink-muted">{value}</span>}
+                  formatter={(value: string) => <span className="text-xs text-ink-3">{value}</span>}
                 />
                 <Tooltip
                   cursor={{ stroke: AXIS, strokeWidth: 1 }}

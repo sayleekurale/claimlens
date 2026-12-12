@@ -4,7 +4,24 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ClaimLens Analytics</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Insurance claims analytics and a policy assistant that cites its sources." />
+    <title>ClaimLens · Claims analytics and policy assistant</title>
+    <!-- Applies the saved theme (or the system one) before first paint. Mirrors src/theme/theme.ts. -->
+    <script>
+      ;(function () {
+        var choice
+        try {
+          choice = window.localStorage.getItem('claimlens.theme')
+        } catch (e) {}
+        var dark =
+          choice === 'dark' ||
+          (choice !== 'light' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        var root = document.documentElement
+        root.classList.toggle('dark', dark)
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

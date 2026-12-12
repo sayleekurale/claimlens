@@ -1,18 +1,190 @@
 @import 'tailwindcss';
 
-@theme {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  /* Chart and page tokens (dataviz reference palette, light mode). */
-  --color-page: #f9f9f9;
-  --color-ink: #191919;
-  --color-ink-muted: #666666;
-  --color-hairline: #e7e7e7;
-  --color-series-1: #257de0;
-  --color-series-2: #f47230;
-  /* Text, links, buttons and focus rings: 5.8:1 on white (series-1 is 4.1:1, too light for text). */
-  --color-accent: #1b64be;
+/* Dark mode follows the `dark` class on <html>, set before first paint by the script in index.html. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Values come from the design reference (Tokens.html); light first, then dark.
+ * Components use them through the Tailwind theme below (bg-surface, text-ink-2, shadow-card, ...).
+ */
+:root {
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-2: #f0f0f3;
+  --text: #1d1d1f;
+  --text-2: #515157;
+  --text-3: #68686e;
+  --accent: #0a6cd6;
+  --accent-hover: #095fbd;
+  --accent-press: #0854a8;
+  --accent-soft: #e8f1fc;
+  --link: #0a62c4;
+  --chart-health: #4a76b8;
+  --chart-motor: #45918a;
+  --chart-home: #a8834f;
+  --chart-life: #8c76ae;
+  --success: #2e8f55;
+  --skeleton: #e9e9ed;
+  --line: rgba(0, 0, 0, 0.08);
+  --line-strong: rgba(0, 0, 0, 0.14);
+  --glass: color-mix(in srgb, var(--bg) 72%, transparent);
+  /* Highlight swept across skeletons while loading. */
+  --shimmer: rgba(255, 255, 255, 0.55);
+
+  --shadow-card-value: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+  --shadow-float-value: 0 2px 6px rgba(0, 0, 0, 0.05), 0 24px 64px rgba(0, 0, 0, 0.08);
+
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, system-ui, sans-serif;
+  --font-code: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 200ms; /* hover, press */
+  --dur: 320ms; /* enter, expand */
+  --dur-draw: 400ms; /* charts, numbers */
+  --stagger: 40ms;
+  --rise: 10px;
+
+  color-scheme: light;
 }
 
-body {
-  @apply bg-page text-ink antialiased;
+:root.dark {
+  --bg: #141416;
+  --surface: #1d1d20;
+  --surface-2: #27272b;
+  --text: #f5f5f7;
+  --text-2: #c3c3c9;
+  --text-3: #9a9aa1;
+  --accent-soft: #1b2a3d;
+  --link: #6cb2ff;
+  --chart-health: #7ba3dc;
+  --chart-motor: #74bbb3;
+  --chart-home: #d0ad7a;
+  --chart-life: #ae99ce;
+  --success: #4cc27e;
+  --skeleton: #2c2c31;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --shimmer: rgba(255, 255, 255, 0.06);
+
+  --shadow-card-value: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-float-value: 0 2px 6px rgba(0, 0, 0, 0.35), 0 24px 64px rgba(0, 0, 0, 0.45);
+
+  color-scheme: dark;
+}
+
+/* `inline` so each utility reads the variable at use, and so follows the theme switch. */
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--font-code);
+
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-press: var(--accent-press);
+  --color-accent-soft: var(--accent-soft);
+  --color-link: var(--link);
+  --color-chart-health: var(--chart-health);
+  --color-chart-motor: var(--chart-motor);
+  --color-chart-home: var(--chart-home);
+  --color-chart-life: var(--chart-life);
+  --color-success: var(--success);
+  --color-skeleton: var(--skeleton);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-glass: var(--glass);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  --shadow-card: var(--shadow-card-value);
+  --shadow-float: var(--shadow-float-value);
+  /* Focus ring on filled controls: a surface gap, then the link colour. */
+  --shadow-focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--link);
+
+  --ease-standard: var(--ease);
+
+  --container-content: 1200px;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+  }
+}
+
+/* --- Motion ---------------------------------------------------------------------------------
+ * Every animation runs once, on mount. With reduced motion there is no movement: content
+ * only fades in, briefly. */
+
+@keyframes cl-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+
+@keyframes cl-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cl-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.cl-reveal {
+  animation: cl-reveal var(--dur) var(--ease) both;
+  animation-delay: calc(var(--reveal-index, 0) * var(--stagger));
+}
+
+.cl-fade {
+  animation: cl-fade var(--dur-fast) linear both;
+}
+
+.cl-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--skeleton);
+}
+
+/* A soft highlight that sweeps across while content loads, and stops when it arrives. */
+.cl-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
+  animation: cl-shimmer 1.6s var(--ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-reveal {
+    animation: cl-fade var(--dur-fast) linear both;
+  }
+
+  .cl-skeleton::after {
+    display: none;
+  }
 }

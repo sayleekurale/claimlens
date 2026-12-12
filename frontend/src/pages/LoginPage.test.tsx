@@ -80,7 +80,7 @@ describe('demo account', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Dashboard' })).toBeTruthy()
     expect(within(nav).getByRole('link', { name: 'Assistant' })).toBeTruthy()
-    expect(screen.getByText('viewer')).toBeTruthy()
+    expect(screen.getByText('Demo · read-only')).toBeTruthy()
     expect(calls.find((c) => c.path === '/api/v1/auth/login')?.body).toEqual({
       email: DEMO_ACCOUNT.email,
       password: DEMO_ACCOUNT.password,
