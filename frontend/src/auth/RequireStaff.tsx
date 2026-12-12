@@ -1,26 +1,15 @@
 import type { ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 
-import { NotAuthorizedPage } from '../pages/NotAuthorizedPage'
+import { ASSISTANT_PATH } from '../routes'
+import { RequireAuth } from './RequireAuth'
 import { STAFF_ROLES, useAuth } from './context'
 
-/** Signed-out users go to the login page; signed-in users without a staff role are told why. */
+/** Staff-only pages. Customers are sent to the assistant before the page (and its requests) mounts. */
 export function RequireStaff({ children }: { children: ReactNode }) {
   const { state } = useAuth()
-  const location = useLocation()
-
-  if (state.status === 'loading') {
-    return (
-      <div className="grid min-h-screen place-items-center text-sm text-ink-muted" role="status">
-        Checking your session…
-      </div>
-    )
+  if (state.status === 'signed-in' && !STAFF_ROLES.has(state.user.role)) {
+    return <Navigate to={ASSISTANT_PATH} replace />
   }
-  if (state.status === 'signed-out') {
-    return <Navigate to="/login" replace state={{ from: location.pathname, reason: state.reason }} />
-  }
-  if (!STAFF_ROLES.has(state.user.role)) {
-    return <NotAuthorizedPage user={state.user} />
-  }
-  return children
+  return <RequireAuth>{children}</RequireAuth>
 }

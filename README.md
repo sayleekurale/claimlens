@@ -17,8 +17,9 @@ The backend container runs `alembic upgrade head` before it starts uvicorn.
 
 ## Dashboard (frontend)
 
-A staff-only React dashboard for the analytics endpoints. It needs Node 22.12 or later (Vitest's
-minimum) and the backend running (see above).
+A React frontend with two pages: a staff-only analytics dashboard and a policy assistant for every
+signed-in user. It needs Node 22.12 or later (Vitest's minimum) and the backend running (see
+above).
 
 ```bash
 cd frontend
@@ -26,8 +27,19 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-- Sign in as a seeded admin or analyst (see "Seed data" below). Customer accounts get a "Not
-  authorized" page.
+- Sign in with a seeded account (see "Seed data" below).
+  - Admins and analysts land on the dashboard and have header links to both pages.
+  - Customers land on the assistant and cannot open the dashboard. The browser sends no
+    analytics requests for them, and the API would refuse them anyway.
+- **Assistant page** (`/assistant`) asks `POST /api/v1/assistant/ask` (see "AI policy assistant"
+  below).
+  - Type a question of 3 to 500 characters, or pick an example. Send it with the button or
+    Ctrl/⌘+Enter.
+  - Each answer shows its `[1]`, `[2]` markers linked to a numbered list of sources: document,
+    page and an excerpt you can expand.
+  - Questions the documents don't cover get a plain "couldn't find that" note with no sources.
+  - Over the rate limit, the page says when to try again. A 503 offers a retry.
+  - Questions and answers stay only in the page's memory; reloading clears them.
 - The API address comes from `VITE_API_BASE_URL` and defaults to `http://localhost:8000`. To
   point elsewhere, copy `frontend/.env.example` to `frontend/.env.local` and edit it.
 - The backend must allow the dashboard's origin in `ALLOWED_ORIGINS`. The default allows

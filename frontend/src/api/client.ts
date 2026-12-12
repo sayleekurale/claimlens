@@ -18,15 +18,32 @@ export interface TokenStore {
   clear(): void
 }
 
+/** One entry of a 422 response's `details`: which field failed and why. */
+export interface FieldError {
+  field: string
+  message: string
+  type: string
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  /** Seconds from the Retry-After header (429, 503), when the browser can read it. */
+  readonly retryAfterSeconds?: number
+  readonly fieldErrors?: FieldError[]
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    extra: { retryAfterSeconds?: number; fieldErrors?: FieldError[] } = {},
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.retryAfterSeconds = extra.retryAfterSeconds
+    this.fieldErrors = extra.fieldErrors
   }
 }
 
@@ -77,16 +94,39 @@ interface ClientConfig {
   fetchFn?: typeof fetch
 }
 
+/** Retry-After as whole seconds: either a number of seconds or an HTTP date. A cross-origin
+ *  response only exposes it if the server lists it in Access-Control-Expose-Headers. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
+  if (!value) return undefined
+  const trimmed = value.trim()
+  if (/^\d+$/.test(trimmed)) return Number(trimmed)
+  const date = Date.parse(trimmed)
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - now) / 1000))
+}
+
+function fieldErrorsFrom(details: unknown): FieldError[] | undefined {
+  if (!Array.isArray(details)) return undefined
+  const errors = details.filter(
+    (d): d is FieldError =>
+      typeof d?.field === 'string' && typeof d?.message === 'string' && typeof d?.type === 'string',
+  )
+  return errors.length > 0 ? errors : undefined
+}
+
 async function toApiError(response: Response): Promise<ApiError> {
+  const extra = { retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')) }
   try {
     const body = await response.json()
     if (body?.error?.message) {
-      return new ApiError(response.status, body.error.code ?? 'error', body.error.message)
+      return new ApiError(response.status, body.error.code ?? 'error', body.error.message, {
+        ...extra,
+        fieldErrors: fieldErrorsFrom(body.error.details),
+      })
     }
   } catch {
     // Not JSON (a proxy error page, for example): fall back to the status line.
   }
-  return new ApiError(response.status, 'http_error', `Request failed (${response.status})`)
+  return new ApiError(response.status, 'http_error', `Request failed (${response.status})`, extra)
 }
 
 export function createApiClient({ baseUrl, tokens, fetchFn }: ClientConfig) {
@@ -165,6 +205,11 @@ export function createApiClient({ baseUrl, tokens, fetchFn }: ClientConfig) {
 
     get<T>(path: string, signal?: AbortSignal): Promise<T> {
       return authorized<T>(path, { signal })
+    },
+
+    /** Same 401 handling as `get`: one shared refresh, then a single retry. */
+    post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+      return authorized<T>(path, { method: 'POST', body, signal })
     },
 
     async login(email: string, password: string): Promise<void> {

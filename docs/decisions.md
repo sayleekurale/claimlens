@@ -507,7 +507,8 @@ Tableau dashboard in the original spec.
   - Login and refresh requests themselves never trigger a refresh.
 - **The role check uses `/auth/me`, not the token.**
   - After login the app calls `/api/v1/auth/me` and decides from its `role` field.
-  - Customers see a "Not authorized" page that names their role and offers to sign out. They are
+  - Customers see a "Not authorized" page that names their role and offers to sign out. (Later
+    replaced: customers now land on the assistant. See "Policy assistant page".) They are
     not shown an empty or hidden dashboard, and the browser never requests analytics data for
     them.
   - The browser check is for the user's benefit only: the API still returns 403 to customers
@@ -845,3 +846,96 @@ Over either one, the response is 429 with a `Retry-After` header.
   - a deterministic case where a second reservation blocks until the first commits, then sees
     its row.
   - They create and delete their own committed user. Its rows go with it through the cascade.
+
+## 2026-12-12: Policy assistant page (frontend)
+
+A page at `/assistant` for `POST /api/v1/assistant/ask`, open to every signed-in role.
+
+**Routing: customers now land on the assistant (deliberate change)**
+- Before: a customer who signed in got a "Not authorized" page with nothing to do but sign out.
+- Now: login sends each role to its home page.
+  - Admins and analysts go to the dashboard (`/`).
+  - Customers go to `/assistant`.
+- The dashboard stays staff-only. `RequireStaff` redirects a customer to `/assistant` before the
+  dashboard mounts, so no analytics request is ever sent for them. A test asserts zero analytics
+  calls. The API still returns 403 to customers either way.
+- The "Not authorized" page is deleted: nothing renders it any more.
+- Staff see a header nav with Dashboard and Assistant. React Router's `NavLink` marks the current
+  page with `aria-current="page"`.
+- Customers get no nav, because they have only one page.
+
+**Answers and citations**
+- The backend renumbers the model's markers so that `[1]` is `citations[0]`. Several citations
+  share one bracket as `[2, 1]` (`parse_answer` in `backend/app/assistant/service.py`).
+- The page splits the answer on exactly that pattern.
+  - Each number becomes a link to the matching numbered source. Its accessible name is "Source 2:
+    document title, page 5".
+  - Following a marker also opens that source's excerpt.
+  - A marker naming no citation stays plain text. The backend already removes those, so this is
+    only a guard.
+- Answers are rendered as React text, never as HTML. The backend says the answer is plain text,
+  and the excerpts come from the PDFs.
+- Each source shows the document title, the page number and the excerpt, inside a native
+  `<details>`. That makes it collapsible and keyboard-operable with no extra code.
+- The similarity score is not shown. It means nothing to a reader.
+- When the model cited nothing, the backend returns every retrieved excerpt. The answer then has
+  no markers, but the sources are still listed.
+- **Not found** (`grounded: false`) is a neutral grey note with the refusal text and a hint about
+  what the documents cover. It is not styled as an error, and it shows no sources.
+
+**Errors**
+- The page shows only messages written in the frontend. It never shows a server message, which
+  could be a provider error or a validation detail written for developers.
+  - **429:** "You have reached the question limit. Try again in about 12 minutes." The wait comes
+    from `Retry-After` and is rounded up, so the user never comes back too early.
+  - **429 without a readable `Retry-After`:** "Try again later."
+    - The deployed setup hits this case today. The API runs on another origin, and its CORS
+      configuration does not list `Retry-After` in `Access-Control-Expose-Headers`, so the
+      browser hides the header from the page.
+    - Checked locally: the server sent `retry-after: 1487`, and `fetch` exposed only
+      `content-length` and `content-type`.
+    - The fix is backend-side: add `expose_headers=["Retry-After"]` to the CORS middleware. It
+      was out of scope here.
+  - **503:** "The assistant is temporarily unavailable", with a Try again button that re-sends
+    the same question.
+  - **422:** shown under the question box, mapped from the error's `type`, for example "Questions
+    need at least 3 characters." The textarea is marked `aria-invalid`.
+    - The box already enforces 3 to 500 characters, counting as the backend does (trimmed, in
+      code points). So a 422 means the two disagree.
+  - **401:** goes through the existing API client: one shared refresh, then one retry. If the
+    refresh is rejected, the client signs out and the router shows the login page with "Your
+    session has expired". The page adds nothing of its own.
+  - Network failures and any other status: a generic message with Try again.
+- The API client gained `post()`, with the same refresh handling as `get()`. Its `ApiError` now
+  carries `retryAfterSeconds`, parsed from either seconds or an HTTP date, and the 422 field
+  errors. The token and refresh logic is unchanged.
+
+**State and accessibility**
+- **No persistence.** Questions and answers live in component state, newest first, directly under
+  the box. A reload or sign-out clears them. Nothing is written to `localStorage`, so nobody
+  else's questions are left behind on a shared computer.
+- One question at a time. While it is in flight, the button and the examples are disabled and
+  the textarea is read-only.
+  - Read-only rather than disabled, so keyboard focus is not dropped.
+- When the answer arrives, focus moves to its card, which is labelled by the question.
+- A polite live region announces the outcome, for example "Answer ready, with 2 sources." A 422
+  returns focus to the box.
+- **Colour.**
+  - Text, links, buttons and focus rings use a new `accent` token (#1b64be, 5.8:1 on white). The
+    chart blue `series-1` (#257de0) is only 4.1:1, below WCAG AA for body text. It stays in the
+    charts.
+  - The rate-limit note is amber-900 on amber-50 and errors are red-800 on red-50, both above
+    6.8:1.
+- Every control is a native button, link, textarea or summary, with a visible focus ring.
+
+**Tests**
+- Page tests render the whole `App` in jsdom, with a fake `fetch` and real tokens in
+  `localStorage`.
+- Routing, the auth provider and the API client's refresh all run for real. Only the network is
+  fake.
+- New dev dependencies, used by tests only: `jsdom` (a DOM for Vitest) and
+  `@testing-library/react`, `@testing-library/dom` and `@testing-library/user-event` (render, then
+  query and type the way a user does).
+  - None of them ship in the bundle.
+  - Plain unit tests still run in Node. Page tests opt in with a `@vitest-environment jsdom`
+    comment.

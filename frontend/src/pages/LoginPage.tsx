@@ -4,6 +4,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api'
 import { useAuth, type SignedOutReason } from '../auth/context'
 import { API_BASE_URL } from '../config'
+import { homePathFor } from '../routes'
 
 const NOTICES: Record<SignedOutReason, string | null> = {
   expired: 'Your session has expired. Sign in again to continue.',
@@ -20,7 +21,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  if (state.status === 'signed-in') return <Navigate to="/" replace />
+  if (state.status === 'signed-in') return <Navigate to={homePathFor(state.user.role)} replace />
 
   const reason = (location.state as { reason?: SignedOutReason } | null)?.reason
   const notice = reason ? NOTICES[reason] : null
@@ -30,8 +31,8 @@ export function LoginPage() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(email.trim(), password)
-      navigate('/', { replace: true })
+      const user = await login(email.trim(), password)
+      navigate(homePathFor(user.role), { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.status === 401 ? 'Incorrect email or password.' : err.message)
@@ -48,8 +49,8 @@ export function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <p className="text-sm font-semibold tracking-wide text-series-1 uppercase">ClaimLens</p>
-          <h1 className="mt-1 text-2xl font-semibold">Claims analytics</h1>
-          <p className="mt-1 text-sm text-ink-muted">Staff sign-in for analysts and admins</p>
+          <h1 className="mt-1 text-2xl font-semibold">Sign in</h1>
+          <p className="mt-1 text-sm text-ink-muted">Claims analytics for staff, policy questions for customers</p>
         </div>
 
         <form
