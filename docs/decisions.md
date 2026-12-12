@@ -462,3 +462,82 @@ BMI category and smoker status, monthly trends, and a regression insight. Code i
   claims.
 - No minimum group size before a category is shown. Staff-only access makes this acceptable
   for now.
+
+## 2026-12-12: Analytics dashboard (frontend)
+
+A staff-only React dashboard in `frontend/` for the six analytics endpoints. It replaces the
+Tableau dashboard in the original spec.
+
+- **Stack:** Vite, React 19 and TypeScript, Tailwind CSS v4 (through its Vite plugin),
+  react-router-dom and Recharts.
+  - Testing uses Vitest. Linting uses oxlint, which is what this version of `create-vite` sets
+    up (it no longer ships ESLint); type-checking is `tsc -b`.
+  - `frontend/` has its own `package.json`, lockfile and `node_modules`; nothing is shared with
+    `backend/`.
+- **Recharts for every chart**, as specified. It is declarative React components over SVG, with
+  tooltips and responsive containers built in, which suits a handful of standard bar and line
+  charts.
+  - It makes the bundle about 740 KB minified, 217 KB gzipped. That's fine for an internal
+    tool; code-splitting can come later.
+- **API client: a small `fetch` wrapper, not axios.** It needs only a bearer header, one retry
+  and error parsing, so another dependency wasn't worth it.
+  - The base URL comes from `VITE_API_BASE_URL`, read at build time, and defaults to
+    `http://localhost:8000`. The deployed backend URL is never in the code.
+- **Tokens in `localStorage`.**
+  - In production, a refresh token would live in an `httpOnly`, `Secure`, `SameSite` cookie set
+    by the API. A cookie like that can't be read by JavaScript, so a cross-site scripting bug
+    couldn't steal it. `localStorage` is readable by any script on the page.
+  - The tradeoff is acceptable here because this is a portfolio project with synthetic data. The
+    frontend renders no user-supplied HTML and loads no third-party scripts, which limits the
+    exposure. Access tokens expire after 15 minutes, and refresh tokens rotate on every use and
+    are revoked on sign-out.
+  - Cookies would also need backend changes: setting and reading the cookie, CSRF protection,
+    and cross-site cookie settings between the Vercel and Render domains. That's out of scope
+    for this step.
+- **Refresh on 401, once.**
+  - An authenticated request that gets a 401 refreshes the token pair and retries a single time.
+  - The backend rotates refresh tokens, and each works exactly once. Four charts that all get a
+    401 at the same moment therefore share one refresh call. Four separate refreshes would get
+    the first one through and log the user out with the other three.
+  - A request whose token was already replaced by another request's refresh retries without
+    refreshing again.
+  - If the refresh is rejected, or the retried request still gets a 401, both tokens are cleared
+    and the user is sent to the login page with "Your session has expired". There is no loop.
+  - A network failure during the refresh does not sign the user out; that request just fails.
+  - Login and refresh requests themselves never trigger a refresh.
+- **The role check uses `/auth/me`, not the token.**
+  - After login the app calls `/api/v1/auth/me` and decides from its `role` field.
+  - Customers see a "Not authorized" page that names their role and offers to sign out. They are
+    not shown an empty or hidden dashboard, and the browser never requests analytics data for
+    them.
+  - The browser check is for the user's benefit only: the API still returns 403 to customers
+    whatever the frontend does.
+- **Each card loads on its own.** Every chart has its own request, loading skeleton, and error
+  message with a Retry button, so one failed endpoint doesn't blank the page.
+- **Numbers shown are the API's numbers.**
+  - Shares of total, month-over-month changes and rolling averages come from SQL.
+  - R², coefficients, p-values and the smoker ratio come from the regression endpoint.
+  - The frontend only formats them. It derives none, and it has no fallback values: if a request
+    fails, the card shows an error.
+  - Amounts are labelled in US dollars because the source dataset is US insurance data; the API
+    itself carries no currency.
+- **Partial months.** The first and last months in the trends usually cover only part of a
+  calendar month. The chart says so in a note above the chart, draws those two points hollow,
+  and marks them in the tooltip and the table.
+- **Chart styling** follows a validated reference palette:
+  - Single-series bars use one blue. The two-line trend chart and the smoker comparison add
+    orange.
+  - The pair passes colour-blind separation checks.
+  - Orange is under 3:1 contrast on white, so every card has a Table view showing the same
+    numbers.
+  - Bars are at most 24px wide with rounded ends. Lines are 2px. Gridlines are solid hairlines,
+    and axis ticks are rounded to 1, 2, 2.5 or 5 × 10ⁿ.
+- **React StrictMode** is on, so in development each chart request is sent twice and the first
+  is cancelled. Production builds send one.
+
+**Not done yet:**
+- No dark mode.
+- No deployment: Vercel and the production `VITE_API_BASE_URL` come in the next step. Render's
+  `ALLOWED_ORIGINS` must then include the Vercel origin.
+- No browser end-to-end tests. The token-refresh logic and formatting have unit tests, and the
+  pages were checked by hand against the seeded local database.

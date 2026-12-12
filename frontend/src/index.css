@@ -1,0 +1,16 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Chart and page tokens (dataviz reference palette, light mode). */
+  --color-page: #f9f9f9;
+  --color-ink: #191919;
+  --color-ink-muted: #666666;
+  --color-hairline: #e7e7e7;
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+}
+
+body {
+  @apply bg-page text-ink antialiased;
+}

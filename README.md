@@ -15,6 +15,32 @@ docker compose up --build
 
 The backend container runs `alembic upgrade head` before it starts uvicorn.
 
+## Dashboard (frontend)
+
+A staff-only React dashboard for the analytics endpoints. It needs Node 22.12 or later (Vitest's
+minimum) and the backend running (see above).
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+```
+
+- Sign in as a seeded admin or analyst (see "Seed data" below). Customer accounts get a "Not
+  authorized" page.
+- The API address comes from `VITE_API_BASE_URL` and defaults to `http://localhost:8000`. To
+  point elsewhere, copy `frontend/.env.example` to `frontend/.env.local` and edit it.
+- The backend must allow the dashboard's origin in `ALLOWED_ORIGINS`. The default allows
+  `http://localhost:5173`.
+
+| Command (run from `frontend/`) | Description |
+|---------|-------------|
+| `npm run dev` | Dev server with hot reload |
+| `npm run typecheck` | TypeScript check (`tsc -b`) |
+| `npm run lint` | Lint (oxlint) |
+| `npm test` | Unit tests (Vitest) |
+| `npm run build` | Type-check and build to `frontend/dist/` |
+
 ## Commands (run from `backend/`)
 
 | Command | Description |
