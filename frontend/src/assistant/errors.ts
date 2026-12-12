@@ -2,7 +2,8 @@ import { ApiError } from '../api/client'
 import { QUESTION_MAX_LENGTH, QUESTION_MIN_LENGTH } from './question'
 
 export type AskFailure =
-  | { kind: 'rate-limited'; message: string }
+  /** `retryIn` is the wait from Retry-After, e.g. "about 12 minutes"; null when it can't be read. */
+  | { kind: 'rate-limited'; message: string; retryIn: string | null }
   | { kind: 'unavailable'; message: string }
   | { kind: 'invalid'; message: string }
   | { kind: 'signed-out' }
@@ -39,6 +40,7 @@ export function describeFailure(error: unknown): AskFailure {
       const wait = error.retryAfterSeconds
       return {
         kind: 'rate-limited',
+        retryIn: wait === undefined ? null : formatWait(wait),
         message:
           wait === undefined
             ? 'You have reached the question limit. Try again later.'

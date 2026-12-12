@@ -87,3 +87,34 @@ describe('demo account', () => {
     })
   })
 })
+
+describe('sign-in form', () => {
+  it('keeps the wrong-password message and does not leave the page', async () => {
+    fakeDemoApi()
+    window.history.pushState({}, '', '/login')
+    render(<App />)
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in to ClaimLens' })).toBeTruthy()
+    await user.type(screen.getByLabelText('Email'), DEMO_ACCOUNT.email)
+    await user.type(screen.getByLabelText('Password'), 'not-the-password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Incorrect email or password.')
+    expect(window.location.pathname).toBe('/login')
+  })
+
+  it('keeps Sign in disabled until both fields are filled', async () => {
+    fakeDemoApi()
+    window.history.pushState({}, '', '/login')
+    render(<App />)
+    const user = userEvent.setup()
+
+    const submit = (await screen.findByRole('button', { name: 'Sign in' })) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    await user.type(screen.getByLabelText('Email'), 'someone@example.com')
+    expect(submit.disabled).toBe(true)
+    await user.type(screen.getByLabelText('Password'), 'x')
+    expect(submit.disabled).toBe(false)
+  })
+})

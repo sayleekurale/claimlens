@@ -163,6 +163,19 @@
   animation: cl-fade var(--dur-fast) linear both;
 }
 
+@keyframes cl-step {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* One step of a gradual reveal (an answer's paragraphs, then its sources). Runs once; the
+   delay that orders the steps is set inline. */
+.cl-step {
+  animation: cl-step var(--dur) var(--ease) both;
+}
+
 @keyframes cl-grow {
   from {
     transform: scaleX(0);
@@ -202,5 +215,10 @@
 
   .cl-grow {
     animation: cl-fade var(--dur-fast) linear both;
+  }
+
+  .cl-step {
+    animation: cl-fade var(--dur-fast) linear both;
+    animation-delay: 0s !important;
   }
 }

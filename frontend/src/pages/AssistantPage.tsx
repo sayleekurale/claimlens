@@ -2,21 +2,33 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 
 import { askAssistant, type AskResponse } from '../api/assistant'
 import { AnswerCard } from '../assistant/AnswerCard'
-import { describeFailure, type AskFailure } from '../assistant/errors'
+import { describeFailure } from '../assistant/errors'
 import { EXAMPLE_QUESTIONS, QUESTION_MAX_LENGTH, QUESTION_MIN_LENGTH, questionLength } from '../assistant/question'
+import { EmptyState, FailureState, ReadingState, type ShownFailure } from '../assistant/states'
 import { AppShell } from '../components/AppShell'
+import { cx } from '../ui/cx'
+import { LogoMark } from '../ui/LogoMark'
 
 type Entry =
   | { id: number; question: string; status: 'pending' }
   | { id: number; question: string; status: 'answered'; response: AskResponse }
-  | { id: number; question: string; status: 'failed'; failure: Exclude<AskFailure, { kind: 'invalid' | 'signed-out' }> }
+  | { id: number; question: string; status: 'failed'; failure: ShownFailure }
 
-const FOCUS_RING = 'outline-link focus-visible:outline-2 focus-visible:outline-offset-2'
+// The examples the policies answer; the last example is there to show a refusal.
+const FOLLOW_UPS = EXAMPLE_QUESTIONS.slice(0, 3)
+
+function SendIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </svg>
+  )
+}
 
 export function AssistantPage() {
   const [draft, setDraft] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
-  // Newest first, directly under the question box. Kept in memory only: a reload starts afresh.
+  // In the order asked, above the question box. Kept in memory only: a reload starts afresh.
   const [entries, setEntries] = useState<Entry[]>([])
   const [announcement, setAnnouncement] = useState('')
   const nextId = useRef(1)
@@ -41,7 +53,7 @@ export function AssistantPage() {
   async function ask(question: string, replaceId?: number) {
     const id = replaceId ?? nextId.current++
     const pending: Entry = { id, question, status: 'pending' }
-    setEntries((list) => (replaceId ? list.map((e) => (e.id === id ? pending : e)) : [pending, ...list]))
+    setEntries((list) => (replaceId ? list.map((e) => (e.id === id ? pending : e)) : [...list, pending]))
     setFieldError(null)
     setAnnouncement('Looking for the answer…')
 
@@ -66,6 +78,7 @@ export function AssistantPage() {
         setFieldError(failure.message)
         setAnnouncement(failure.message)
       } else {
+        // The question stays in the box, so nothing typed is lost.
         settled = { id, question, status: 'failed', failure }
         setAnnouncement(failure.message)
       }
@@ -99,104 +112,25 @@ export function AssistantPage() {
     textareaRef.current?.focus()
   }
 
-  const hintId = `${ids}-hint`
+  const countId = `${ids}-count`
+  const keysId = `${ids}-keys`
   const errorId = `${ids}-error`
+  const invalid = fieldError !== null || tooLong
   const lengthMessage = tooLong
     ? `${length - QUESTION_MAX_LENGTH} characters over the ${QUESTION_MAX_LENGTH}-character limit`
     : `${length} / ${QUESTION_MAX_LENGTH} characters`
+  const lastId = entries.at(-1)?.id
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-5">
-          <h1 className="text-xl font-semibold">Policy assistant</h1>
-          <p className="mt-1 text-sm text-ink-3">
-            Ask about four sample policies (health, motor, home and term life) from Northwind Assurance, a
-            fictional insurer. Answers come only from those documents and cite the passages they use. This is a
-            demonstration, not insurance or legal advice.
-          </p>
-        </div>
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-6">
+        <h1 className="text-center text-2xl font-semibold tracking-[-0.02em]">Policy assistant</h1>
 
-        <form onSubmit={onSubmit} className="rounded-lg border border-line bg-surface p-4 shadow-sm sm:p-5" noValidate>
-          <label htmlFor={`${ids}-question`} className="block text-sm font-medium">
-            Your question
-          </label>
-          <textarea
-            id={`${ids}-question`}
-            ref={textareaRef}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setFieldError(null)
-            }}
-            onKeyDown={onKeyDown}
-            readOnly={inFlight}
-            rows={3}
-            aria-invalid={fieldError !== null || tooLong}
-            aria-describedby={fieldError ? `${errorId} ${hintId}` : hintId}
-            placeholder="For example: how soon must I report a car accident?"
-            className={`mt-1.5 block w-full resize-y rounded-md border px-3 py-2 text-sm outline-none focus:ring-2 read-only:bg-surface-2 ${
-              fieldError || tooLong
-                ? 'border-red-700 dark:border-red-400 focus:ring-red-700/25'
-                : 'border-line-strong focus:border-accent focus:ring-accent/25'
-            }`}
-          />
-          {fieldError && (
-            <p id={errorId} className="mt-1.5 text-sm text-red-700 dark:text-red-300">
-              {fieldError}
-            </p>
-          )}
-
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <p id={hintId} className={`text-xs ${tooLong ? 'font-medium text-red-700 dark:text-red-300' : 'text-ink-3'}`}>
-              <span data-testid="char-count">{lengthMessage}</span>
-              <span className="hidden sm:inline">
-                {' '}
-                · {QUESTION_MIN_LENGTH} to {QUESTION_MAX_LENGTH} · Ctrl+Enter or ⌘+Enter to send
-              </span>
-              <span className="sm:hidden">
-                {' '}
-                · {QUESTION_MIN_LENGTH} to {QUESTION_MAX_LENGTH}
-              </span>
-            </p>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className={`rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-            >
-              {inFlight ? 'Asking…' : 'Ask'}
-            </button>
-          </div>
-
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="text-xs font-medium text-ink-3" id={`${ids}-examples`}>
-              Try an example
-            </p>
-            <ul className="mt-2 flex flex-wrap gap-2" aria-labelledby={`${ids}-examples`}>
-              {EXAMPLE_QUESTIONS.map((question) => (
-                <li key={question}>
-                  <button
-                    type="button"
-                    onClick={() => fillExample(question)}
-                    disabled={inFlight}
-                    className={`rounded-full border border-accent/30 bg-accent-soft px-3 py-1 text-left text-xs text-link hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-                  >
-                    {question}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </form>
-
-        {/* Announces each outcome to screen readers; focus also moves to the new answer. */}
-        <p className="sr-only" role="status" aria-live="polite">
-          {announcement}
-        </p>
-
-        {entries.length > 0 && (
-          <section aria-label="Questions and answers" className="mt-6">
-            <ol className="space-y-4">
+        {entries.length === 0 ? (
+          <EmptyState examples={EXAMPLE_QUESTIONS} onPick={fillExample} />
+        ) : (
+          <section aria-label="Questions and answers">
+            <ol className="flex flex-col gap-10">
               {entries.map((entry) => (
                 <li key={entry.id}>
                   <article
@@ -207,72 +141,117 @@ export function AssistantPage() {
                     tabIndex={-1}
                     aria-labelledby={`${ids}-q${entry.id}`}
                     aria-busy={entry.status === 'pending'}
-                    // Clear of the sticky header when focus scrolls the card into view.
-                    className={`scroll-mt-28 rounded-lg border border-line bg-surface p-4 shadow-sm sm:p-5 ${FOCUS_RING}`}
+                    // Clear of the sticky header when focus scrolls the answer into view.
+                    className="flex scroll-mt-28 flex-col gap-5 rounded-lg outline-none focus-visible:shadow-focus"
                   >
-                    <h2 id={`${ids}-q${entry.id}`} className="text-sm font-semibold break-words">
+                    <h2
+                      id={`${ids}-q${entry.id}`}
+                      className="max-w-[85%] self-end rounded-[20px_20px_6px_20px] bg-accent-soft px-[18px] py-3 text-base font-normal break-words"
+                    >
                       <span className="sr-only">Question: </span>
                       {entry.question}
                     </h2>
-                    {entry.status === 'pending' && <PendingAnswer />}
-                    {entry.status === 'answered' && (
-                      <AnswerCard response={entry.response} idPrefix={`${ids}-a${entry.id}`} />
-                    )}
-                    {entry.status === 'failed' && (
-                      <FailureNotice
-                        failure={entry.failure}
-                        disabled={inFlight}
-                        onRetry={() => void ask(entry.question, entry.id)}
-                      />
-                    )}
+                    <div className="flex flex-col gap-3.5">
+                      <div className="flex items-center gap-2.5" aria-hidden="true">
+                        <LogoMark size={24} />
+                        <span className="text-[13px] font-semibold">ClaimLens</span>
+                      </div>
+                      {entry.status === 'pending' && <ReadingState />}
+                      {entry.status === 'answered' && (
+                        <AnswerCard
+                          response={entry.response}
+                          idPrefix={`${ids}-a${entry.id}`}
+                          suggestions={entry.id === lastId ? FOLLOW_UPS : undefined}
+                          onSuggest={fillExample}
+                          suggestDisabled={inFlight}
+                        />
+                      )}
+                      {entry.status === 'failed' && (
+                        <FailureState
+                          failure={entry.failure}
+                          retryDisabled={inFlight}
+                          onRetry={() => void ask(entry.question, entry.id)}
+                        />
+                      )}
+                    </div>
                   </article>
                 </li>
               ))}
             </ol>
           </section>
         )}
+
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2">
+          <label htmlFor={`${ids}-question`} className="sr-only">
+            Your question
+          </label>
+          <div
+            className={cx(
+              'flex items-end gap-2 rounded-[20px] border bg-surface py-2 pr-2 pl-[18px] shadow-card',
+              'transition-[border-color,box-shadow] duration-(--dur-fast) ease-standard focus-within:shadow-focus',
+              invalid ? 'border-red-700 dark:border-red-400' : 'border-line-strong focus-within:border-link',
+            )}
+          >
+            <textarea
+              id={`${ids}-question`}
+              ref={textareaRef}
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setFieldError(null)
+              }}
+              onKeyDown={onKeyDown}
+              readOnly={inFlight}
+              rows={2}
+              aria-invalid={invalid}
+              // Separate ids, so screen readers read the parts with a pause between them.
+              aria-describedby={[fieldError ? errorId : null, countId, keysId].filter(Boolean).join(' ')}
+              placeholder="Ask about your health, motor, home or term life policy"
+              className="max-h-60 min-h-[52px] min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-normal text-ink outline-none field-sizing-content placeholder:text-ink-3 read-only:text-ink-2"
+            />
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              aria-label={inFlight ? 'Asking…' : 'Ask'}
+              className="grid size-11 flex-none place-items-center rounded-md bg-accent text-white transition-[background-color,transform,box-shadow] duration-(--dur-fast) ease-standard outline-none hover:bg-accent-hover focus-visible:shadow-focus active:scale-[0.96] active:bg-accent-press disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100"
+            >
+              <SendIcon />
+            </button>
+          </div>
+          {fieldError && (
+            <p id={errorId} className="px-1 text-sm text-red-700 dark:text-red-300">
+              {fieldError}
+            </p>
+          )}
+          <p
+            className={cx(
+              'flex flex-wrap justify-between gap-x-3 px-1 text-xs',
+              tooLong ? 'font-medium text-red-700 dark:text-red-300' : 'text-ink-3',
+            )}
+          >
+            <span id={countId}>
+              <span data-testid="char-count">{lengthMessage}</span> · {QUESTION_MIN_LENGTH} to {QUESTION_MAX_LENGTH}
+            </span>
+            <span id={keysId} className="hidden sm:inline">
+              Ctrl+Enter or ⌘+Enter to send
+            </span>
+          </p>
+        </form>
+
+        <footer className="-mt-2 flex flex-col gap-1.5 text-center text-xs leading-normal text-ink-3">
+          <p>Answers come from the four sample policies. Check the cited page before you act.</p>
+          <p>
+            Ask about four sample policies (health, motor, home and term life) from Northwind Assurance, a fictional
+            insurer. Answers come only from those documents and cite the passages they use. This is a demonstration,
+            not insurance or legal advice.
+          </p>
+        </footer>
+
+        {/* Announces each outcome to screen readers; focus also moves to the new answer. */}
+        <p className="sr-only" role="status" aria-live="polite">
+          {announcement}
+        </p>
       </div>
     </AppShell>
-  )
-}
-
-function PendingAnswer() {
-  return (
-    <div className="mt-3 space-y-2" aria-hidden="true">
-      <div className="h-3 w-11/12 animate-pulse rounded bg-skeleton" />
-      <div className="h-3 w-9/12 animate-pulse rounded bg-skeleton" />
-      <p className="pt-1 text-xs text-ink-3">Searching the policy documents…</p>
-    </div>
-  )
-}
-
-function FailureNotice({
-  failure,
-  disabled,
-  onRetry,
-}: {
-  failure: Extract<Entry, { status: 'failed' }>['failure']
-  disabled: boolean
-  onRetry: () => void
-}) {
-  const limited = failure.kind === 'rate-limited'
-  return (
-    <div
-      className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5 ${
-        limited ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100' : 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
-      }`}
-    >
-      <p className="text-sm">{failure.message}</p>
-      {!limited && (
-        <button
-          type="button"
-          onClick={onRetry}
-          disabled={disabled}
-          className={`rounded-md border border-red-300 dark:border-red-800 bg-surface px-3 py-1.5 text-xs font-medium text-red-800 dark:text-red-200 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-        >
-          Try again
-        </button>
-      )}
-    </div>
   )
 }

@@ -6,6 +6,13 @@ import { useAuth, type SignedOutReason } from '../auth/context'
 import { API_BASE_URL } from '../config'
 import { DEMO_ACCOUNT } from '../demo'
 import { homePathFor } from '../routes'
+import { Button } from '../ui/Button'
+import { LogoMark } from '../ui/LogoMark'
+
+const FIELD =
+  'h-[46px] w-full rounded-md border border-line-strong bg-surface px-3.5 text-[15px] text-ink outline-none ' +
+  'transition-[border-color,box-shadow] duration-(--dur-fast) ease-standard placeholder:text-ink-3 ' +
+  'focus:border-link focus:shadow-focus'
 
 const NOTICES: Record<SignedOutReason, string | null> = {
   expired: 'Your session has expired. Sign in again to continue.',
@@ -52,84 +59,86 @@ export function LoginPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <p className="text-sm font-semibold tracking-wide text-link uppercase">ClaimLens</p>
-          <h1 className="mt-1 text-2xl font-semibold">Sign in</h1>
-          <p className="mt-1 text-sm text-ink-3">Claims analytics for staff, policy questions for customers</p>
+    <main className="grid min-h-screen place-items-center px-4 py-10">
+      <div className="flex w-full max-w-[420px] flex-col gap-4">
+        <div className="flex flex-col gap-5 rounded-xl border border-line bg-surface p-6 shadow-float sm:p-9">
+          <div className="flex flex-col items-center gap-3.5 text-center">
+            <LogoMark size={48} />
+            <div>
+              <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Sign in to ClaimLens</h1>
+              <p className="mt-1 text-[15px] text-ink-2">Claims analytics for staff, policy questions for customers.</p>
+            </div>
+          </div>
+
+          <form onSubmit={onSubmit} className="flex flex-col gap-5" noValidate>
+            {notice && !error && (
+              <p className="rounded-md bg-accent-soft px-4 py-3 text-sm text-ink" role="status">
+                {notice}
+              </p>
+            )}
+            {error && (
+              <p
+                className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="login-email" className="text-[13px] font-medium text-ink-2">
+                Email
+              </label>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="username"
+                required
+                placeholder="name@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={FIELD}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="login-password" className="text-[13px] font-medium text-ink-2">
+                Password
+              </label>
+              <input
+                id="login-password"
+                type="password"
+                autoComplete="current-password"
+                required
+                placeholder="Your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={FIELD}
+              />
+            </div>
+            <Button type="submit" className="w-full" disabled={submitting || !email || !password}>
+              {submitting ? 'Signing in…' : 'Sign in'}
+            </Button>
+          </form>
+
+          <section aria-labelledby="demo-heading" className="flex flex-col gap-3 rounded-[16px] bg-surface-2 p-5">
+            <div>
+              <h2 id="demo-heading" className="text-[15px] font-semibold">
+                Try the demo
+              </h2>
+              <p className="mt-1 text-[13px] text-ink-2">A read-only account: browse the dashboard and ask the assistant.</p>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+              <dt className="text-ink-2">Email</dt>
+              <dd className="font-mono break-all">{DEMO_ACCOUNT.email}</dd>
+              <dt className="text-ink-2">Password</dt>
+              <dd className="font-mono break-all">{DEMO_ACCOUNT.password}</dd>
+            </dl>
+            <Button variant="secondary" onClick={fillDemoAccount}>
+              Fill in the demo account
+            </Button>
+          </section>
         </div>
 
-        <form
-          onSubmit={onSubmit}
-          className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
-          noValidate
-        >
-          {notice && !error && (
-            <p className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-900 dark:text-amber-100" role="status">
-              {notice}
-            </p>
-          )}
-          {error && (
-            <p className="rounded-md bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-800 dark:text-red-200" role="alert">
-              {error}
-            </p>
-          )}
-          <label className="block">
-            <span className="text-sm font-medium">Email</span>
-            <input
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-            />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium">Password</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={submitting || !email || !password}
-            className="w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
-
-        <section
-          aria-labelledby="demo-heading"
-          className="mt-4 rounded-lg border border-accent/25 bg-accent-soft p-4 text-sm"
-        >
-          <h2 id="demo-heading" className="font-semibold">
-            Try the demo
-          </h2>
-          <p className="mt-1 text-ink-3">A read-only account: browse the dashboard and ask the assistant.</p>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            <dt className="text-ink-3">Email</dt>
-            <dd className="font-mono break-all">{DEMO_ACCOUNT.email}</dd>
-            <dt className="text-ink-3">Password</dt>
-            <dd className="font-mono">{DEMO_ACCOUNT.password}</dd>
-          </dl>
-          <button
-            type="button"
-            onClick={fillDemoAccount}
-            className="mt-3 w-full rounded-md border border-accent/40 bg-surface px-3 py-2 text-sm font-medium text-link hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link"
-          >
-            Fill in the demo account
-          </button>
-        </section>
-
-        <p className="mt-4 text-center text-xs text-ink-3">API: {API_BASE_URL}</p>
+        <p className="text-center text-xs text-ink-3">API: {API_BASE_URL}</p>
       </div>
     </main>
   )

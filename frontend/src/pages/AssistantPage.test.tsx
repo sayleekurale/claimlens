@@ -6,6 +6,7 @@ import { vi } from 'vitest'
 
 import App from '../App'
 import { errorBody, fakeApi, json, type Call } from '../test/fakeApi'
+import { stubMatchMedia } from '../test/matchMedia'
 
 const ASK = '/api/v1/assistant/ask'
 
@@ -18,6 +19,12 @@ const GROUNDED = {
   ],
 }
 const NOT_FOUND = { answer: "I couldn't find that in the policy documents.", grounded: false, citations: [] }
+
+// Three paragraphs, as the backend returns them: separated by line breaks.
+const THREE_PARAGRAPHS = {
+  ...GROUNDED,
+  answer: 'Tell us within 7 days [1].\n\nIf the car is stolen, tell the police within 24 hours [2].\nKeep the crime number.',
+}
 
 function renderAt(path: string) {
   window.history.pushState({}, '', path)
@@ -58,11 +65,21 @@ describe('answers', () => {
     expect(markers.map((m) => m.textContent)).toEqual(['1', '2', '1'])
     expect(markers[1].getAttribute('aria-label')).toBe('Source 2: Northwind DriveSafe Motor Policy, page 5')
 
-    const sources = screen.getAllByTestId('source')
-    expect(sources.map((s) => s.querySelector('p')?.textContent)).toEqual([
-      'Northwind DriveSafe Motor Policy, page 4',
-      'Northwind DriveSafe Motor Policy, page 5',
+    // One numbered chip per source, each controlling its excerpt.
+    const chips = within(screen.getByTestId('sources')).getAllByRole('button')
+    expect(chips.map((c) => c.textContent)).toEqual([
+      '1Northwind DriveSafe Motor Policy, p.4',
+      '2Northwind DriveSafe Motor Policy, p.5',
     ])
+    expect(
+      within(screen.getByTestId('sources')).getByRole('button', { name: 'Source 2: Northwind DriveSafe Motor Policy, page 5' }),
+    ).toBe(chips[1])
+    const sources = screen.getAllByTestId('source')
+    expect(sources.map((s) => s.querySelector('figcaption')?.textContent)).toEqual([
+      'Northwind DriveSafe Motor Policy · page 4',
+      'Northwind DriveSafe Motor Policy · page 5',
+    ])
+    expect(chips.map((c) => c.getAttribute('aria-controls'))).toEqual(sources.map((s) => s.id))
     // Each marker points at the source with the same number.
     expect(markers[0].getAttribute('href')).toBe(`#${sources[0].id}`)
     expect(markers[1].getAttribute('href')).toBe(`#${sources[1].id}`)
@@ -80,10 +97,16 @@ describe('answers', () => {
     renderAt('/assistant')
     const user = await askQuestion()
 
-    const details = screen.getAllByTestId('source')[1].querySelector('details')!
-    expect(details.open).toBe(false)
-    await user.click(within(await screen.findByTestId('answer')).getAllByRole('link')[1])
-    expect(details.open).toBe(true)
+    const marker = within(await screen.findByTestId('answer')).getAllByRole('link')[1]
+    const excerpt = screen.getAllByTestId('source')[1]
+    expect(excerpt.hidden).toBe(true)
+    await user.click(marker)
+    expect(excerpt.hidden).toBe(false)
+    expect(screen.getByRole('button', { name: /^Source 2:/ }).getAttribute('aria-expanded')).toBe('true')
+    // Focus moves to the excerpt, so keyboard users land on what they asked for.
+    expect(document.activeElement).toBe(excerpt)
+    // The other source stays closed.
+    expect(screen.getAllByTestId('source')[0].hidden).toBe(true)
   })
 
   it('shows a calm not-found state with no sources', async () => {
@@ -92,14 +115,15 @@ describe('answers', () => {
     await askQuestion('What is the capital of France?')
 
     const notFound = await screen.findByTestId('not-found')
-    expect(notFound.textContent).toContain("I couldn't find that in the policy documents.")
+    expect(within(notFound).getByRole('heading', { level: 3, name: 'I couldn’t find this in the policies' })).toBeTruthy()
+    expect(notFound.textContent).toContain('None of the four sample policies covers this')
     expect(screen.queryByTestId('source')).toBeNull()
     expect(screen.queryByText('Sources')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('The policy documents do not cover that question.')
   })
 
-  it('keeps earlier answers, newest first', async () => {
+  it('keeps earlier answers, in the order asked', async () => {
     fakeApi('customer', answering(() => json(200, NOT_FOUND), () => json(200, GROUNDED)))
     renderAt('/assistant')
     await askQuestion('First question?')
@@ -108,7 +132,7 @@ describe('answers', () => {
     await screen.findByTestId('answer')
 
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(headings).toEqual(['Question: Second question?', 'Question: First question?'])
+    expect(headings).toEqual(['Question: First question?', 'Question: Second question?'])
   })
 })
 
@@ -126,11 +150,17 @@ describe('errors', () => {
     await askQuestion()
 
     const card = await screen.findByRole('article')
-    await within(card).findByText('You have reached the question limit. Try again in about 12 minutes.')
+    const limited = await within(card).findByTestId('rate-limited')
+    expect(within(limited).getByRole('heading', { level: 3 }).textContent).toBe('Try again in about 12 minutes')
+    expect(limited.textContent).toContain('Your question is saved below.')
     expect(screen.getByRole('status').textContent).toBe(
       'You have reached the question limit. Try again in about 12 minutes.',
     )
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    // The question is kept in the box, ready to send when the limit lifts.
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe(
+      'How soon must I report an accident?',
+    )
   })
 
   it('shows a 503 as temporarily unavailable, with a retry that asks the same question', async () => {
@@ -176,7 +206,11 @@ describe('errors', () => {
       .getAttribute('aria-describedby')!
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent)
-    expect(description[0]).toBe('Questions need at least 3 characters.')
+    expect(description).toEqual([
+      'Questions need at least 3 characters.',
+      '3 / 500 characters · 3 to 500',
+      'Ctrl+Enter or ⌘+Enter to send',
+    ])
     expect(screen.queryByRole('article')).toBeNull()
     expect(document.activeElement).toBe(box)
     expect(screen.queryByText(/String should/)).toBeNull()
@@ -336,5 +370,165 @@ describe('routing and access', () => {
     renderAt('/assistant')
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
     expect(window.location.pathname).toBe('/login')
+  })
+})
+
+describe('reveal', () => {
+  it('fades the paragraphs in one after another, then the sources', async () => {
+    stubMatchMedia({ reducedMotion: false })
+    fakeApi('customer', answering(() => json(200, THREE_PARAGRAPHS)))
+    renderAt('/assistant')
+    await askQuestion()
+
+    const answer = await screen.findByTestId('answer')
+    const paragraphs = [...answer.querySelectorAll('p')]
+    expect(paragraphs.map((p) => p.textContent)).toEqual([
+      'Tell us within 7 days [1].',
+      'If the car is stolen, tell the police within 24 hours [2].',
+      'Keep the crime number.',
+    ])
+    // Each step waits one beat longer than the last; the sources come after the final paragraph.
+    expect(paragraphs.map((p) => [p.className, p.style.animationDelay])).toEqual([
+      ['cl-step', '0ms'],
+      ['cl-step', '160ms'],
+      ['cl-step', '320ms'],
+    ])
+    const sources = screen.getByTestId('sources')
+    expect(sources.classList.contains('cl-step')).toBe(true)
+    expect(sources.style.animationDelay).toBe('480ms')
+  })
+
+  it('with reduced motion, shows the whole answer at once with one short fade', async () => {
+    stubMatchMedia({ reducedMotion: true })
+    fakeApi('customer', answering(() => json(200, THREE_PARAGRAPHS)))
+    renderAt('/assistant')
+    await askQuestion()
+
+    const answer = await screen.findByTestId('answer')
+    const steps = [...answer.querySelectorAll('p'), screen.getByTestId('sources')]
+    for (const step of steps) {
+      expect(step.classList.contains('cl-fade')).toBe(true)
+      expect(step.classList.contains('cl-step')).toBe(false)
+      expect(step.style.animationDelay).toBe('')
+    }
+  })
+})
+
+describe('sources', () => {
+  it('expands and collapses each excerpt from its chip, independently', async () => {
+    fakeApi('customer', answering(() => json(200, GROUNDED)))
+    renderAt('/assistant')
+    const user = await askQuestion()
+
+    await screen.findByTestId('answer')
+    const first = screen.getByRole('button', { name: 'Source 1: Northwind DriveSafe Motor Policy, page 4' })
+    const second = screen.getByRole('button', { name: 'Source 2: Northwind DriveSafe Motor Policy, page 5' })
+    const [excerpt1, excerpt2] = screen.getAllByTestId('source')
+    expect([first.getAttribute('aria-expanded'), second.getAttribute('aria-expanded')]).toEqual(['false', 'false'])
+    expect([excerpt1.hidden, excerpt2.hidden]).toEqual([true, true])
+
+    await user.click(first)
+    expect(first.getAttribute('aria-expanded')).toBe('true')
+    expect([excerpt1.hidden, excerpt2.hidden]).toEqual([false, true])
+    expect(within(excerpt1).getByText('Notify us within 7 days.')).toBeTruthy()
+
+    await user.click(second)
+    expect([excerpt1.hidden, excerpt2.hidden]).toEqual([false, false])
+
+    await user.click(first)
+    expect(first.getAttribute('aria-expanded')).toBe('false')
+    expect([excerpt1.hidden, excerpt2.hidden]).toEqual([true, false])
+  })
+})
+
+describe('states', () => {
+  it('starts with the example questions, which go once a question is asked', async () => {
+    fakeApi('customer', answering(() => json(200, GROUNDED)))
+    renderAt('/assistant')
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Ask about your policies' })).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Example questions' })).getAllByRole('button')).toHaveLength(4)
+    await askQuestion()
+    await screen.findByTestId('answer')
+    expect(screen.queryByRole('list', { name: 'Example questions' })).toBeNull()
+  })
+
+  it('shows "Reading the policies…" while the answer is on its way', async () => {
+    let release: (r: Response) => void = () => {}
+    fakeApi('customer', (call) => (call.path === ASK ? new Promise<Response>((resolve) => (release = resolve)) : undefined))
+    renderAt('/assistant')
+    await askQuestion()
+
+    const card = await screen.findByRole('article')
+    expect(within(card).getByText('Reading the policies…')).toBeTruthy()
+    expect(card.getAttribute('aria-busy')).toBe('true')
+    release(json(200, GROUNDED))
+    await within(card).findByTestId('answer')
+    expect(within(card).queryByText('Reading the policies…')).toBeNull()
+  })
+
+  it('after a not-found answer, offers questions the policies answer, which fill the box without sending', async () => {
+    const api = fakeApi('customer', answering(() => json(200, NOT_FOUND)))
+    renderAt('/assistant')
+    const user = await askQuestion('Will you cover a cancelled holiday?')
+
+    const notFound = await screen.findByTestId('not-found')
+    const offered = within(within(notFound).getByRole('list', { name: 'Questions the policies answer' })).getAllByRole('button')
+    expect(offered.map((b) => b.textContent)).toEqual([
+      'How many days do I have to tell you about a car accident?',
+      'How long is the waiting period for pre-existing conditions under the health policy?',
+      'When does flood cover start on a new home insurance policy?',
+    ])
+    await user.click(offered[2])
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe(
+      'When does flood cover start on a new home insurance policy?',
+    )
+    expect(api.asks()).toHaveLength(1)
+  })
+
+  it('without a readable Retry-After, says to try again later and still keeps the question', async () => {
+    fakeApi('customer', answering(() => json(429, errorBody('too_many_requests', 'Too many questions.'))))
+    renderAt('/assistant')
+    await askQuestion('What is the excess on my home policy?')
+
+    const limited = await screen.findByTestId('rate-limited')
+    expect(within(limited).getByRole('heading', { level: 3 }).textContent).toBe('Try again later')
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe(
+      'What is the excess on my home policy?',
+    )
+  })
+
+  it('shows a network failure calmly, with the question kept and a retry', async () => {
+    let first = true
+    const api = fakeApi('customer', (call) => {
+      if (call.path !== ASK) return undefined
+      if (first) {
+        first = false
+        throw new TypeError('Failed to fetch')
+      }
+      return json(200, GROUNDED)
+    })
+    renderAt('/assistant')
+    const user = await askQuestion('Is theft covered?')
+
+    const failed = await screen.findByTestId('failed')
+    expect(within(failed).getByRole('heading', { level: 3 }).textContent).toBe('That didn’t go through')
+    expect(failed.textContent).toContain('Could not reach the assistant. Check your connection and try again.')
+    expect((screen.getByLabelText('Your question') as HTMLTextAreaElement).value).toBe('Is theft covered?')
+
+    await user.click(within(failed).getByRole('button', { name: 'Try again' }))
+    await screen.findByTestId('answer')
+    expect(api.asks()).toHaveLength(2)
+  })
+
+  it('says the insurer is fictional and this is not advice, and to check the cited page', async () => {
+    fakeApi('customer')
+    renderAt('/assistant')
+
+    await screen.findByRole('heading', { level: 1, name: 'Policy assistant' })
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('Northwind Assurance, a fictional insurer')
+    expect(text).toContain('This is a demonstration, not insurance or legal advice.')
+    expect(text).toContain('Check the cited page before you act.')
   })
 })
