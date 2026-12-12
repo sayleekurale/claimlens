@@ -1,14 +1,12 @@
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-
-import { fetchBySmokerStatus } from '../api/analytics'
-import type { CategoryBreakdown } from '../api/types'
-import { count, money, moneyCompact, moneyExact, percent } from '../format'
-import { useApi } from '../hooks/useApi'
+import type { CategoryBreakdown, ClaimBreakdown } from '../api/types'
+import { count, money, moneyExact, percent } from '../format'
+import type { ApiState } from '../hooks/useApi'
+import { CountUp } from '../motion/CountUp'
+import { useDrawOnce } from '../motion/useDrawOnce'
+import { BarRows } from './BarRows'
 import { ChartCard } from './ChartCard'
-import { AXIS, axisTick, GRID, SERIES_1, SERIES_2 } from './chartTheme'
+import { SERIES_1, SERIES_2 } from './chartTheme'
 import { DataTable } from './DataTable'
-import { niceTicks } from './scale'
-import { TooltipBox } from './TooltipBox'
 
 // Colour follows the group, never its position in the response.
 const GROUP_COLOR: Record<string, string> = { smoker: SERIES_1, 'non-smoker': SERIES_2 }
@@ -17,93 +15,65 @@ const GROUP_LABEL: Record<string, string> = { smoker: 'Smokers', 'non-smoker': '
 const colorOf = (category: string) => GROUP_COLOR[category] ?? SERIES_1
 const labelOf = (category: string) => GROUP_LABEL[category] ?? category
 
-function GroupTile({ group }: { group: CategoryBreakdown }) {
+function GroupPanel({ group }: { group: CategoryBreakdown }) {
   return (
-    <div className="rounded-md border border-line p-3">
-      <p className="flex items-center gap-2 text-sm font-medium">
-        <span className="size-2.5 rounded-full" style={{ backgroundColor: colorOf(group.category) }} aria-hidden />
+    <div className="rounded-[16px] bg-surface-2 p-4">
+      <p className="flex items-center gap-2 text-sm text-ink-2">
+        <span className="size-2.5 rounded-pill" style={{ backgroundColor: colorOf(group.category) }} aria-hidden="true" />
         {labelOf(group.category)}
       </p>
-      <p className="mt-2 text-2xl font-semibold">
-        {group.average_claimed === null ? '—' : money(group.average_claimed)}
+      <p className="mt-2 text-[32px] leading-[1.1] font-light tracking-[-0.02em]">
+        {group.average_claimed === null ? '—' : <CountUp value={Number(group.average_claimed)} format={money} />}
       </p>
-      <p className="text-xs text-ink-3">average per claim</p>
-      <dl className="mt-3 grid grid-cols-2 gap-y-1 text-xs tabular-nums">
+      <p className="text-[12px] text-ink-2">average claim</p>
+      <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1 text-[13px] tabular-nums">
         <dt className="text-ink-3">Claims</dt>
         <dd className="text-right">{count(group.claim_count)}</dd>
         <dt className="text-ink-3">Total claimed</dt>
         <dd className="text-right">{money(group.total_claimed)}</dd>
         <dt className="text-ink-3">Share of total</dt>
-        <dd className="text-right">{percent(group.share_of_total_pct)}</dd>
+        <dd className="text-right">{percent(group.share_of_total_pct, 1)}</dd>
       </dl>
     </div>
   )
 }
 
-export function SmokerComparisonCard() {
-  const state = useApi(fetchBySmokerStatus)
+export function SmokerComparisonCard({ state, className }: { state: ApiState<ClaimBreakdown>; className?: string }) {
+  const draw = useDrawOnce()
 
   return (
     <ChartCard
+      className={className}
       title="Claims by smoker status"
-      subtitle="Average claim, volume and share of total for each group"
+      subtitle="From the claims table: average claim amount and volume for each group"
       state={state}
-      chart={(data) => {
-        const ticks = niceTicks(Math.max(0, ...data.categories.map((c) => Number(c.average_claimed ?? 0))))
-        return (
-        <div className="space-y-4">
+      empty={(data) =>
+        data.categories.every((c) => c.claim_count === 0)
+          ? { title: 'No claims yet', message: 'The comparison appears once claims are filed.' }
+          : null
+      }
+      chart={(data) => (
+        <div className="flex flex-col gap-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {data.categories.map((group) => (
-              <GroupTile key={group.category} group={group} />
+              <GroupPanel key={group.category} group={group} />
             ))}
           </div>
           <div>
-            <p className="mb-1 text-xs text-ink-3">Average amount per claim</p>
-            <ResponsiveContainer width="100%" height={96}>
-              <BarChart
-                layout="vertical"
-                data={data.categories.map((c) => ({ ...c, label: labelOf(c.category), average: Number(c.average_claimed ?? 0) }))}
-                margin={{ top: 0, right: 8, bottom: 0, left: 0 }}
-              >
-                <CartesianGrid horizontal={false} stroke={GRID} />
-                <XAxis
-                  type="number"
-                  tick={axisTick}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={moneyCompact}
-                  ticks={ticks}
-                  domain={[0, ticks[ticks.length - 1]]}
-                />
-                <YAxis type="category" dataKey="label" tick={axisTick} tickLine={false} axisLine={{ stroke: AXIS }} width={88} />
-                <Tooltip
-                  cursor={{ fill: 'rgba(37, 125, 224, 0.06)' }}
-                  content={({ active, payload }) => {
-                    const row = payload?.[0]?.payload as (CategoryBreakdown & { label: string }) | undefined
-                    if (!active || !row) return null
-                    return (
-                      <TooltipBox
-                        title={row.label}
-                        rows={[
-                          ['Average claim', row.average_claimed === null ? '—' : moneyExact(row.average_claimed)],
-                          ['Claims', count(row.claim_count)],
-                          ['Share of total', percent(row.share_of_total_pct)],
-                        ]}
-                      />
-                    )
-                  }}
-                />
-                <Bar dataKey="average" radius={[0, 4, 4, 0]} maxBarSize={24}>
-                  {data.categories.map((c) => (
-                    <Cell key={c.category} fill={colorOf(c.category)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <p className="mb-4 text-[13px] text-ink-3">Average amount per claim</p>
+            <BarRows
+              {...draw}
+              rows={data.categories.map((c) => ({
+                key: c.category,
+                label: labelOf(c.category),
+                value: Number(c.average_claimed ?? 0),
+                display: c.average_claimed === null ? '—' : money(c.average_claimed),
+                color: colorOf(c.category),
+              }))}
+            />
           </div>
         </div>
-        )
-      }}
+      )}
       table={(data) => (
         <DataTable
           caption="Claims by smoker status"

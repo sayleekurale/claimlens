@@ -1,92 +1,79 @@
 import { useState, type ReactNode } from 'react'
 
+import { CardEmpty, CardError, ChartSkeleton } from '../dashboard/CardStates'
 import type { ApiState } from '../hooks/useApi'
+import { Card } from '../ui/Card'
+import { cx } from '../ui/cx'
+import { segmentedCompactItem } from '../ui/segmented'
+import { SegmentedControl } from '../ui/SegmentedControl'
+
+const VIEWS = [
+  { value: 'chart', label: 'Chart' },
+  { value: 'table', label: 'Table' },
+] as const
 
 interface ChartCardProps<T> {
   title: string
   subtitle?: ReactNode
   state: ApiState<T>
-  /** Extra controls next to the chart/table switch (rendered only when data is loaded). */
+  /** Short fact shown beside the controls once data has loaded, e.g. the peak month. */
+  aside?: (data: T) => ReactNode
+  /** Extra controls next to the Chart/Table switch (rendered only when data is loaded). */
   actions?: ReactNode
+  /** When this returns a message, the card shows it instead of the chart and table. */
+  empty?: (data: T) => { title: string; message: string } | null
   chart: (data: T) => ReactNode
   table: (data: T) => ReactNode
   className?: string
 }
 
-/** Card shell with its own loading and error state, so one failed request leaves the rest intact. */
-export function ChartCard<T>({ title, subtitle, state, actions, chart, table, className = '' }: ChartCardProps<T>) {
+/**
+ * A dashboard card with its own loading, empty and error states, so one failed request leaves the
+ * rest of the page intact. Every chart keeps a table view with the same numbers.
+ */
+export function ChartCard<T>({ title, subtitle, state, aside, actions, empty, chart, table, className }: ChartCardProps<T>) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const { data, error, loading, retry } = state
+  const emptyMessage = data !== undefined && empty ? empty(data) : null
+  const showControls = data !== undefined && !emptyMessage
 
   return (
-    <section className={`flex flex-col rounded-lg border border-line bg-surface p-5 shadow-sm ${className}`}>
-      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <Card as="section" aria-label={title} className={cx('flex min-w-0 flex-col p-5 sm:p-8', className)}>
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 sm:mb-7">
         <div className="min-w-0">
-          <h2 className="text-base font-semibold">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-sm text-ink-3">{subtitle}</p>}
+          <h2 className="text-[19px] font-semibold tracking-[-0.01em]">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-[13px] text-ink-3">{subtitle}</p>}
         </div>
-        {data !== undefined && (
+        {showControls && (
           <div className="flex flex-wrap items-center gap-2">
+            {aside && <span className="mr-1 text-[13px] text-ink-3">{aside(data)}</span>}
             {actions}
-            <Segmented
+            <SegmentedControl
               label={`${title} view`}
+              options={VIEWS}
               value={view}
               onChange={setView}
-              options={[
-                { value: 'chart', label: 'Chart' },
-                { value: 'table', label: 'Table' },
-              ]}
+              itemClassName={segmentedCompactItem}
             />
           </div>
         )}
       </header>
 
-      <div className="flex-1">
+      <div className="min-w-0 flex-1">
         {loading && data === undefined ? (
-          <div className="h-[260px] animate-pulse rounded-md bg-skeleton" role="status" aria-label={`Loading ${title}`} />
+          <ChartSkeleton label={title} />
         ) : error ? (
-          <div className="flex h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-dashed border-red-300 dark:border-red-800 bg-red-50/50 dark:bg-red-950/30 px-4 text-center" role="alert">
-            <p className="text-sm font-medium text-red-800 dark:text-red-200">Couldn’t load this chart</p>
-            <p className="text-xs text-red-700 dark:text-red-300">{error.message}</p>
-            <button
-              type="button"
-              onClick={retry}
-              className="rounded-md border border-red-300 dark:border-red-800 bg-surface px-3 py-1.5 text-xs font-medium text-red-800 dark:text-red-200 hover:bg-red-50 dark:hover:bg-red-950/40"
-            >
-              Retry
-            </button>
-          </div>
+          <CardError what={title.toLowerCase()} error={error} onRetry={retry} />
+        ) : emptyMessage ? (
+          <CardEmpty {...emptyMessage} />
         ) : data !== undefined ? (
-          view === 'chart' ? chart(data) : table(data)
+          view === 'chart' ? (
+            chart(data)
+          ) : (
+            table(data)
+          )
         ) : null}
       </div>
-    </section>
-  )
-}
-
-interface SegmentedProps<V extends string> {
-  label: string
-  value: V
-  onChange: (value: V) => void
-  options: { value: V; label: string }[]
-}
-
-export function Segmented<V extends string>({ label, value, onChange, options }: SegmentedProps<V>) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex rounded-md border border-line bg-canvas p-0.5">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={`rounded px-2.5 py-1 text-xs font-medium ${
-            value === option.value ? 'bg-surface text-ink shadow-sm' : 'text-ink-3 hover:text-ink'
-          }`}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    </Card>
   )
 }

@@ -12,3 +12,6 @@ export function segmentedItemClass(selected: boolean, className?: string): strin
     className,
   )
 }
+
+/** Tighter options for controls inside a card. */
+export const segmentedCompactItem = 'px-3 text-[13px]'

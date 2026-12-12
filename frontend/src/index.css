@@ -163,6 +163,18 @@
   animation: cl-fade var(--dur-fast) linear both;
 }
 
+@keyframes cl-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* A bar that grows from its start once, when it first appears. Later width changes are instant. */
+.cl-grow {
+  transform-origin: left center;
+  animation: cl-grow var(--dur-draw) var(--ease) both;
+}
+
 .cl-skeleton {
   position: relative;
   overflow: hidden;
@@ -186,5 +198,9 @@
 
   .cl-skeleton::after {
     display: none;
+  }
+
+  .cl-grow {
+    animation: cl-fade var(--dur-fast) linear both;
   }
 }
