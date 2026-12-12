@@ -1,5 +1,125 @@
 # ClaimLens
 
+ClaimLens is an insurance claims analytics and policy Q&A platform. It has a FastAPI backend on
+PostgreSQL with pgvector, a React dashboard for staff, and a retrieval-augmented policy assistant
+that answers questions only from policy documents and cites the passages it used. The data is
+not real customer data. Insured people come from a public insurance dataset (Kaggle's "Medical
+Cost Personal Datasets"), the claims are generated, and the four policy documents belong to a
+fictional insurer, Northwind Assurance.
+
+**Live demo:** [claimlens-beta-two.vercel.app](https://claimlens-beta-two.vercel.app) ·
+**API docs:** [claimlens-o0e4.onrender.com/docs](https://claimlens-o0e4.onrender.com/docs)
+
+> The API runs on a free instance that sleeps when idle, so the first request after a quiet spell
+> can take about a minute.
+
+## Screenshots
+
+![Claims dashboard with monthly trends and the smoker comparison](docs/images/dashboard.png)
+*Staff dashboard: monthly claim totals with a 3-month rolling average, claims by region and
+smoker status.*
+
+![Regression card showing R² 0.749 and the smoker coefficient](docs/images/regression.png)
+*Regression insight: what drives annual charges, refitted from the insured-person data on every
+request.*
+
+![Policy assistant answering a motor policy question with a cited source](docs/images/assistant.png)
+*Policy assistant: a grounded answer whose [1] marker links to the excerpt it came from.*
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Browser] -- "loads the app" --> V["React frontend<br/>(Vercel)"]
+    U -- "API calls: JSON + bearer token" --> A["FastAPI<br/>(Render)"]
+    A -- "SQL + vector search" --> D[("Neon Postgres<br/>+ pgvector")]
+    A -- "embeddings and answers" --> G["Google Gemini API"]
+```
+
+- **React frontend (Vercel):** Vite, React, TypeScript and Tailwind. It is static files only;
+  the browser calls the API directly, and CORS allows only the frontend's origin.
+- **FastAPI (Render):** authentication, claims and policy APIs, analytics, and the policy
+  assistant. Sync SQLAlchemy 2.0 with Alembic migrations.
+- **Neon Postgres + pgvector:** all application data, plus the policy chunks and their
+  768-dimension embeddings for similarity search.
+- **Google Gemini:** `gemini-embedding-001` embeds documents and questions;
+  `gemini-3.5-flash-lite` writes the answers.
+
+## What it does
+
+**Data and API**
+- 1,337 insured people from the public dataset (1,338 rows, one exact duplicate dropped), with
+  their policies, and 2,953 generated claims. The generator is seeded per person, so it gives the
+  same claims every time.
+- Three roles:
+  - Customers see and file only their own policies and claims.
+  - Analysts triage claims.
+  - Admins record the decisions.
+- Every error uses one JSON shape, `{"error": {"code", "message"}}`.
+- Tests: 223 backend (pytest, against real Postgres) and 46 frontend (Vitest).
+
+**Analytics** (staff only)
+- Six endpoints: claims by region, age band, BMI category and smoker status, monthly trends,
+  and a regression insight.
+- Shares, month-over-month changes and rolling averages are computed in SQL. The regression is
+  ordinary least squares in Pandas and statsmodels.
+- On the seed data the model explains 74.9% of the variation in annual charges (R² 0.749).
+  Holding age, BMI and region equal, a smoker costs $23,851 more a year. In raw averages smokers
+  cost 3.80 times as much as non-smokers ($32,050 vs $8,441).
+- The dashboard draws every chart with Recharts, and each chart has a table view of the same
+  numbers.
+
+**Policy assistant**
+- 4 fictional policy documents (health, motor, home, term life) are split into 80 chunks,
+  embedded and stored in pgvector.
+- A question is embedded, the 5 closest chunks are retrieved, and the model answers only from
+  them, citing each claim as `[1]`, `[2]`.
+- If nothing in the documents is close enough, the assistant refuses without calling the model.
+  If the documents don't contain the answer, the model is told to refuse as well.
+- Evaluation ([docs/eval-results.md](docs/eval-results.md)): 10/10 questions passed. Retrieval
+  found the right document for 8/8 answerable questions, 8/8 answers held every expected fact,
+  and both unanswerable questions were refused (2/2), with no false refusals.
+- **What the eval does not prove:** it is 10 questions, from one run on 2026-12-12, against 4
+  short documents. It is a regression check for this corpus, not a measure of accuracy on real
+  policies or on questions phrased very differently.
+
+## Engineering highlights
+
+- **Auth:**
+  - Argon2id password hashes and 15-minute JWT access tokens.
+  - Opaque refresh tokens rotate on every use, in one atomic statement, and are stored only as
+    SHA-256 hashes.
+  - Role-based access keeps 401 (no valid credentials) apart from 403 (wrong role).
+- **Rate limiting that protects the provider quota:**
+  - The assistant allows 10 questions per user per hour and 150 per day across everyone,
+    stored in Postgres so the limits survive restarts and multiple instances.
+  - A transaction-level advisory lock makes the check-and-record race-free. A test fires 12
+    simultaneous requests at a limit of 3: exactly 3 get through, and 11 did before the lock.
+- **Grounded-answer guardrail with a measured threshold:**
+  - The cut-off is 0.60 cosine similarity, chosen on a calibration set kept apart from the eval
+    questions.
+  - In that set, answerable questions scored at least 0.661 and off-topic ones at most 0.557.
+- **CI (GitHub Actions):** a backend job and a frontend job run in parallel.
+  - Backend: migrations on a real Postgres, a model-drift check, tests, lint and format.
+  - Frontend: type-check, lint, tests and build.
+- **Idempotent setup:**
+  - Seeding skips rows that already exist.
+  - Ingestion compares SHA-256 file hashes and skips unchanged PDFs.
+
+## Known limitations
+
+- **Synthetic claims and fictional policies.** The claim amounts and dates are generated, and
+  the policy documents describe a made-up insurer. Nothing here is insurance advice.
+- **Free tiers:**
+  - The API sleeps when idle, so the first request after a quiet spell can take about a minute.
+  - The Gemini free quota is small, so the assistant may refuse with a retry time when the
+    daily cap is reached.
+- **Registration is open.** Anyone can create a customer account. The assistant's global daily
+  cap is there because per-user limits alone can be bypassed with many accounts.
+- **Tokens are kept in `localStorage`**, not in an `httpOnly` cookie. That is a deliberate
+  trade-off for a demo with synthetic data: see
+  [the decision note](docs/decisions.md#2026-12-12-analytics-dashboard-frontend).
+
 ## Quick start (backend)
 
 Requires Docker and [uv](https://docs.astral.sh/uv/).
