@@ -23,4 +23,6 @@ USER appuser
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# Also the production start command. Hosts such as Render set $PORT; without it uvicorn
+# listens on 8000. `exec` hands PID 1 to uvicorn so it receives SIGTERM on shutdown.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-8000}\""]

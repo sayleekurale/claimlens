@@ -24,5 +24,88 @@ The backend container runs `alembic upgrade head` before it starts uvicorn.
 | `uv run ruff check . && uv run ruff format --check .` | Lint and format check |
 | `uv run alembic revision --autogenerate -m "..."` | New migration from model changes |
 | `uv run alembic upgrade head` | Apply migrations to the database in `DATABASE_URL` |
+| `uv run alembic check` | Fail if models and migrations have drifted (CI runs this) |
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`:
+
+1. It starts a `pgvector/pgvector:pg16` Postgres service.
+2. It applies the migrations (`alembic upgrade head`) and checks the models match them
+   (`alembic check`).
+3. It runs `pytest`, then `ruff check` and `ruff format --check`.
+
+It needs no repository secrets: the job generates a throwaway `JWT_SECRET` for each run.
+
+## Deploying (Render + Neon)
+
+The backend runs as a Docker web service on Render, with Postgres on Neon. The container already
+does everything needed at start-up: it applies migrations, then serves on the port Render gives
+it. There is no deploy script and no Render config file; set it up once in the two dashboards.
+The reasoning is in [docs/decisions.md](docs/decisions.md).
+
+### 1. Create the database on Neon
+
+1. Create a Neon project on **Postgres 16** (the version CI and compose use) and note its
+   database name.
+2. In the project's **Connect** dialog, turn **connection pooling off** and copy the
+   connection string. It looks like
+   `postgresql://<user>:<password>@ep-<name>.<region>.aws.neon.tech/<db>?sslmode=require&channel_binding=require`.
+   - Use the direct string (no `-pooler` in the host): the app runs migrations through it and
+     keeps its own connection pool.
+   - It must contain `sslmode=require`. If it does not, append `?sslmode=require` (or
+     `&sslmode=require` if the string already has a `?`).
+   - Paste it as is: the app accepts `postgresql://` and selects the psycopg driver itself.
+
+You do not need to create tables or enable `vector`: the first deploy's migrations do both.
+
+### 2. Create the web service on Render
+
+1. **New → Web Service**, connect this GitHub repository, branch `main`.
+2. **Language:** Docker. **Root Directory:** `backend`, so the Dockerfile and build context are
+   `backend/`.
+3. **Docker Command:** leave empty, so Render runs the image's `CMD`:
+   ```sh
+   sh -c 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"'
+   ```
+4. **Health Check Path:** `/api/v1/health`.
+5. **Environment variables:**
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | The Neon connection string from step 1 |
+   | `JWT_SECRET` | Output of `openssl rand -hex 32`, generated just for production |
+   | `ALLOWED_ORIGINS` | Your frontend's origin(s), comma-separated, e.g. `https://claimlens.example.com` (no trailing slash) |
+   | `ENV` | `production` |
+
+   Do not set `PORT`: Render provides it. Keep `JWT_SECRET` only in Render. Rotating it
+   invalidates outstanding access tokens (at most 15 minutes old); clients recover by calling
+   `/auth/refresh`, since refresh tokens do not depend on it.
+6. Create the service. The first deploy builds the image, runs the migrations against Neon, and
+   goes live once the health check passes.
+
+### 3. Check the deploy
+
+```bash
+curl -s https://<your-service>.onrender.com/api/v1/health   # {"status":"ok","db":"ok"}
+```
+
+- If the deploy fails, open the service's **Logs** on Render.
+  - A failed migration or a bad `DATABASE_URL` stops the container before uvicorn starts.
+  - An invalid `ALLOWED_ORIGINS` or a short `JWT_SECRET` fails settings validation at start-up,
+    and the log names the variable.
+- Admin and analyst accounts are seeded in SQL, as described in
+  [docs/decisions.md](docs/decisions.md). Against Neon, use its SQL Editor instead of
+  `docker compose exec db psql`.
+
+### Things to know
+
+- **Migrations run on every start.** That is safe for a single instance. Before scaling to two or
+  more, move `alembic upgrade head` to Render's Pre-Deploy Command, so instances do not migrate
+  at the same time.
+- **Old and new code overlap during a deploy.** Render keeps the previous version serving until
+  the new one is healthy, so the old code briefly runs against the new schema. Write migrations
+  that the previous release can live with.
+- **Locally nothing changes:** `docker compose up` still serves on http://localhost:8000.
 
 Design decisions are logged in [docs/decisions.md](docs/decisions.md).

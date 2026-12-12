@@ -191,3 +191,90 @@ response needs a single shape clients can rely on.
 - Policy `status` is free text (the column is `text`); there is no fixed list of values yet.
 - No endpoint to manage insured persons or link them to users.
 - No audit trail of status changes beyond the latest `reviewed_by` and `decided_at`.
+
+## 2026-12-12: CI and deployment target (Render + Neon)
+
+**Context:** The backend should be deployable to Render (app container) with Neon (managed
+Postgres), and every push and pull request to `main` should be checked automatically. Nothing is
+deployed yet; this entry records how it will be.
+
+**Decisions:**
+- **CI is one GitHub Actions job** (`.github/workflows/ci.yml`), on push and pull request to
+  `main`. It starts a `pgvector/pgvector:pg16` service container (the same image as compose), then
+  runs, in order:
+  1. `uv sync --frozen`
+  2. `alembic upgrade head`
+  3. `alembic check`, which fails if the models have drifted from the migrations
+  4. `pytest`
+  5. `ruff check` and `ruff format --check`
+
+  The workflow token is read-only. Both actions are pinned to full commit SHAs, with the release
+  in a comment, so a moved tag cannot change what runs.
+- **CI has no secrets.** `JWT_SECRET` is generated with `openssl rand -hex 32` at the start of each
+  run and masked in the logs, so the repository holds neither a real secret nor a dummy one. The
+  database password is the throwaway one of the job's own service container, which exists only
+  for that run.
+- **The container's existing command is the production start command.** No separate deploy
+  script. On Render, leave the Docker Command empty so the image's `CMD` runs:
+
+  ```sh
+  sh -c 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"'
+  ```
+
+  Render sets `$PORT`; locally and in compose it is unset, so uvicorn keeps listening on 8000 and
+  `docker-compose.yml` needs no change. Migrations run on every start:
+  - `alembic upgrade head` does nothing when the schema is current.
+  - If a migration fails, `&&` stops uvicorn from starting. Render's health check then fails and
+    the previous deploy keeps serving traffic.
+  - The new release briefly runs alongside the old one during a deploy, so migrations must stay
+    backward-compatible: add first, remove in a later release.
+
+  This holds for **one instance**. Alembic takes no lock, so with more than one instance the
+  migration should move to Render's Pre-Deploy Command (a paid-plan feature) and leave the
+  container command to just start uvicorn.
+- **Render needs these environment variables:**
+
+  | Variable | Value |
+  |---|---|
+  | `DATABASE_URL` | Neon's **direct** connection string, which must include `sslmode=require` |
+  | `JWT_SECRET` | New, random, 32+ characters (`openssl rand -hex 32`); never reuse a local or CI value |
+  | `ALLOWED_ORIGINS` | The deployed frontend origin(s), comma-separated, e.g. `https://claimlens.example.com` |
+  | `ENV` | `production` |
+
+  `PORT` is set by Render; do not set it. The health check path is `/api/v1/health`, which
+  returns 503 when the database is unreachable.
+- **Neon's connection string needs `sslmode=require`.** Neon refuses unencrypted connections, and
+  the dashboard's string already includes it, often with `channel_binding=require` too; keep
+  both. The libpq bundled with `psycopg[binary]` supports channel binding. If a string lacks
+  `sslmode`, append `?sslmode=require` (or `&sslmode=require` if it already has a `?`).
+- **Plain `postgresql://` URLs are accepted.** Settings rewrite `postgresql://` and `postgres://`
+  to `postgresql+psycopg://`, so Neon's string can be pasted as is. Without the rewrite,
+  SQLAlchemy would look for the psycopg2 driver, which is not installed, and fail at startup.
+  Any other driver in the URL is rejected at startup.
+- **Use Neon's direct endpoint, not the `-pooler` one, for now.**
+  - The start command runs migrations through the same URL, and DDL belongs on a direct session.
+  - The single app process already keeps its own SQLAlchemy pool (with `pool_pre_ping`, which also
+    covers Neon suspending an idle compute).
+  - psycopg switches to server-side prepared statements after repeated queries, which needs care
+    behind a transaction-mode pooler.
+
+  Revisit when there are enough instances that direct connections become the limit.
+- **CORS:** `CORSMiddleware` allows only the origins in `ALLOWED_ORIGINS` (default
+  `http://localhost:5173,http://127.0.0.1:5173`, the Vite dev server).
+  - Origins are validated at startup: a wildcard, a path or a trailing slash is a startup error,
+    not a silently broken browser request.
+  - `allow_credentials` is off because auth is a bearer token in the `Authorization` header, not
+    a cookie.
+  - Methods are limited to GET, POST, PATCH and DELETE; headers to `Authorization` and
+    `Content-Type`.
+- **No `render.yaml`.** A Blueprint file is read only by Render. Its schema could not be checked
+  in this repository's tooling or CI, so a mistake would only show up in Render's dashboard. The
+  same settings are written out step by step in the README instead.
+
+**Not done yet:**
+- Unhandled 500s carry the error envelope but no CORS header, because Starlette serves them from
+  its outermost middleware. A browser reports them as CORS errors; 4xx responses are unaffected.
+- uvicorn does not trust `X-Forwarded-*` from Render's proxy, so the app sees `http` as the
+  request scheme. Nothing builds absolute URLs from it today except FastAPI's trailing-slash
+  redirects.
+- Render deploys are not gated on CI passing.
